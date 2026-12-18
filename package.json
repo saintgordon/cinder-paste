@@ -1,0 +1,37 @@
+{
+  "name": "cinder-paste",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cinder: a zero-knowledge, end-to-end encrypted pastebin with Markdown and syntax highlighting.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "hash-password": "node scripts/hash-password.mjs"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.41.1",
+    "dompurify": "^3.5.1",
+    "markdown-it": "^15.1.0",
+    "markdown-it-footnote": "^4.1.0",
+    "shiki": "^4.6.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/markdown-it": "^14.2.0",
+    "@types/markdown-it-footnote": "^3.0.4",
+    "@types/node": "^26.6.12",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

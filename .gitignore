@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.vercel/
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
+.impeccable/review/
+.impeccable/config.local.json
+.DS_Store
