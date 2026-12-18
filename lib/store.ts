@@ -241,14 +241,15 @@ export class RedisStore implements Store {
 
 let cached: Store | null = null;
 
-/** Production store from env, or an in-memory store when no Redis is configured outside production. */
+/** Redis store from env, or an in-memory store for local development and tests (never on Vercel). */
 export function getStore(): Store {
   if (cached) return cached;
   const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) {
     cached = new RedisStore(new Redis({ url, token, automaticDeserialization: false }));
-  } else if (process.env.VERCEL_ENV === 'production') {
+  } else if (process.env.VERCEL === '1') {
+    // Serverless instances don't share memory: never fall back to it on Vercel.
     throw new Error('Storage is not configured.');
   } else {
     cached = new MemoryStore();

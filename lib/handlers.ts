@@ -216,7 +216,9 @@ export async function route(req: Request): Promise<Response> {
     try {
       return await r.handler(req, decodeURIComponent(m[1] ?? ''));
     } catch (e) {
+      const msg = (e as Error).message;
       console.error('handler error', (e as Error).name);
+      if (msg === 'Storage is not configured.') return err(503, 'Cinder storage is not set up yet.');
       return err(500, 'Something went wrong on our side.');
     }
   }
