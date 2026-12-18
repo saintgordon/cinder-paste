@@ -6,6 +6,10 @@
   "trailingSlash": false,
   "rewrites": [
     {
+      "source": "/p",
+      "destination": "/index.html"
+    },
+    {
       "source": "/p/:id",
       "destination": "/index.html"
     },

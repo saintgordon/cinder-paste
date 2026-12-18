@@ -32,9 +32,33 @@ export function createEditor(opts: { label: string; placeholder: string; onInput
   let wrap = false;
   let rows: HTMLElement[] = [];
   let current = -1;
+  /** Above this many lines, number lines as plain text and turn off soft wrap so huge pastes stay fast. */
+  const BIG = 3000;
+  let big = false;
 
   function syncRows() {
     const lines = textarea.value.split('\n');
+    const isBig = lines.length > BIG;
+    if (isBig) {
+      if (!big) {
+        rows = [];
+        current = -1;
+        gutter.replaceChildren();
+        textarea.setAttribute('wrap', 'off');
+        root.classList.remove('is-wrapped');
+      }
+      big = true;
+      gutter.textContent = Array.from({ length: lines.length }, (_, i) => String(i + 1)).join('\n');
+      root.style.setProperty('--gutter-digits', String(String(lines.length).length));
+      gutter.scrollTop = textarea.scrollTop;
+      return;
+    }
+    if (big) {
+      big = false;
+      gutter.textContent = '';
+      textarea.setAttribute('wrap', wrap ? 'soft' : 'off');
+      root.classList.toggle('is-wrapped', wrap);
+    }
     while (rows.length < lines.length) {
       const r = h('div', { class: 'gutter-row' }, String(rows.length + 1));
       rows.push(r);
@@ -58,6 +82,7 @@ export function createEditor(opts: { label: string; placeholder: string; onInput
   }
 
   function markCurrent() {
+    if (big) return;
     const line = textarea.value.slice(0, textarea.selectionStart).split('\n').length - 1;
     if (line === current) return;
     rows[current]?.classList.remove('is-current');
@@ -116,8 +141,10 @@ export function createEditor(opts: { label: string; placeholder: string; onInput
     textarea,
     setWrap(on) {
       wrap = on;
-      textarea.setAttribute('wrap', on ? 'soft' : 'off');
-      root.classList.toggle('is-wrapped', on);
+      if (!big) {
+        textarea.setAttribute('wrap', on ? 'soft' : 'off');
+        root.classList.toggle('is-wrapped', on);
+      }
       schedule();
     },
     value: () => textarea.value,

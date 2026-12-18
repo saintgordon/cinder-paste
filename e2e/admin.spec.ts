@@ -9,7 +9,7 @@ test('admin can sign in, see metadata only, remove a paste, and sign out', async
   await page.getByLabel('Paste content').fill('admin-visible? no: only ciphertext');
   await page.getByRole('button', { name: 'Create paste' }).click();
   const link = await page.getByLabel('Paste link').inputValue();
-  const id = new URL(link).pathname.split('/').pop()!;
+  const id = new URL(link).hash.slice(1).split('.')[0]!;
 
   await page.goto('/admin');
   await page.getByLabel('Admin password').fill('not-the-password');

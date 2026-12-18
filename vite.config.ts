@@ -28,7 +28,7 @@ function vercelLocal(): Plugin {
       const url = req.url ?? '/';
       if (withHeaders) for (const h of globalHeaders) res.setHeader(h.key, h.value);
       if (!url.startsWith('/api/')) {
-        if (/^\/(p\/[^/.]+|admin|about)\/?(\?.*)?$/.test(url)) req.url = '/index.html';
+        if (/^\/(p|p\/[^/.]+|admin|about)\/?(\?.*)?$/.test(url)) req.url = '/index.html';
         return next();
       }
       const { route } = await import('./lib/handlers.js');

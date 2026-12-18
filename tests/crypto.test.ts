@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { DecryptError, PasteTooLargeError, bucketSize, fromB64url, keyFromFragment, pad, passwordKeyBytes, seal, toB64url, unlock, unpad } from '../src/crypto';
-import { MAX_CIPHERTEXT_CHARS, MAX_PADDED_BYTES } from '../shared/format';
+import { DecryptError, PasteTooLargeError, bucketSize, decodePayload, encodePayload, fromB64url, keyFromFragment, pad, passwordKeyBytes, seal, toB64url, unlock, unpad } from '../src/crypto';
+import { LIMIT_AUSTRALIA, LIMIT_ELSEWHERE, MAX_PADDED_BYTES, ciphertextChars, isBucket } from '../shared/format';
 
 const FAST = 210_000; // minimum allowed; keeps tests quick
 
 describe('padding', () => {
-  it('round-trips and hides exact length in power-of-two buckets', () => {
+  it('uses power-of-two buckets to 1 MB, then 256 KB steps up to 5 MB', () => {
+    expect(bucketSize(1)).toBe(1024);
+    expect(bucketSize(1025)).toBe(2048);
+    expect(bucketSize(1024 * 1024)).toBe(1024 * 1024);
+    expect(bucketSize(1024 * 1024 + 1)).toBe(1024 * 1024 + 256 * 1024);
+    expect(bucketSize(5 * 1024 * 1024)).toBe(5 * 1024 * 1024);
+    expect(isBucket(LIMIT_AUSTRALIA)).toBe(true);
+    expect(isBucket(LIMIT_ELSEWHERE)).toBe(true);
+    expect(isBucket(3000)).toBe(false);
+  });
+
+  it('round-trips and hides exact length in buckets', () => {
     for (const n of [0, 1, 1019, 1020, 1021, 5000, 70_000]) {
       const data = new Uint8Array(n).fill(7);
       const p = pad(data);
@@ -18,6 +29,8 @@ describe('padding', () => {
 
   it('rejects oversize input and corrupt length prefixes', () => {
     expect(() => pad(new Uint8Array(MAX_PADDED_BYTES))).toThrow(PasteTooLargeError);
+    expect(() => pad(new Uint8Array(LIMIT_ELSEWHERE), LIMIT_ELSEWHERE)).toThrow(/1 MB \(5 MB in Australia\)/);
+    expect(pad(new Uint8Array(LIMIT_ELSEWHERE - 4), LIMIT_ELSEWHERE).length).toBe(LIMIT_ELSEWHERE);
     const bad = new Uint8Array(16);
     new DataView(bad.buffer).setUint32(0, 9999);
     expect(() => unpad(bad)).toThrow();
@@ -35,7 +48,8 @@ describe('seal / unlock without a password', () => {
     expect(sentToServer).not.toContain(s.fragmentKey);
     expect(sentToServer).not.toContain('hunter2');
     expect(sentToServer).not.toContain(btoa('hunter2'));
-    expect(s.ciphertext.length).toBeLessThanOrEqual(MAX_CIPHERTEXT_CHARS);
+    expect(s.size).toBe(1024);
+    expect(s.ciphertext.length).toBe(ciphertextChars(s.size));
 
     const key = keyFromFragment('#' + s.fragmentKey)!;
     const u = await unlock(key);
@@ -43,7 +57,7 @@ describe('seal / unlock without a password', () => {
     expect(createHash('sha512').update(fromB64url(u.token)).digest('hex')).toBe(s.tokenHash);
     expect(u.token).not.toBe(s.fragmentKey);
     const out = await u.decrypt(s.ciphertext, s.iv);
-    expect(out).toEqual({ v: 1, kind: 'markdown', body });
+    expect(out).toEqual({ kind: 'markdown', body });
   });
 
   it('uses a fresh key and IV every time', async () => {
@@ -97,5 +111,32 @@ describe('password pastes (PBKDF2-HMAC-SHA512)', () => {
     const { pbkdf2Sync } = await import('node:crypto');
     const ref = pbkdf2Sync('pässwörd'.normalize('NFKC'), Buffer.from(salt), FAST, 32, 'sha512');
     expect(Buffer.from(ours).equals(ref)).toBe(true);
+  });
+});
+
+describe('payload envelope', () => {
+  it('stores the body raw (no JSON escaping) and round-trips v2', () => {
+    const body = '"quotes" \\ backslashes\nnew lines\t'.repeat(1000);
+    const p = encodePayload({ kind: 'code', lang: 'ts', body });
+    expect(p.length).toBeLessThan(new TextEncoder().encode(body).length + 64);
+    expect(decodePayload(p)).toEqual({ kind: 'code', lang: 'ts', body });
+  });
+
+  it('still reads v1 pastes', () => {
+    const v1 = new TextEncoder().encode(JSON.stringify({ v: 1, kind: 'markdown', body: '# old' }));
+    expect(decodePayload(v1)).toEqual({ kind: 'markdown', body: '# old' });
+  });
+
+  it('rejects malformed payloads', () => {
+    expect(() => decodePayload(new Uint8Array([0, 0, 0, 200, 1, 2]))).toThrow();
+    expect(() => decodePayload(new TextEncoder().encode('{"v":9,"kind":"x","body":1}'))).toThrow();
+  });
+
+  it('round-trips a 4 MB paste', async () => {
+    const body = 'x'.repeat(4 * 1024 * 1024);
+    const s = await seal({ kind: 'text', body }, undefined, undefined, LIMIT_AUSTRALIA);
+    expect(s.size).toBe(4 * 1024 * 1024 + 256 * 1024);
+    const u = await unlock(keyFromFragment(s.fragmentKey!)!);
+    expect((await u.decrypt(s.ciphertext, s.iv)).body.length).toBe(body.length);
   });
 });

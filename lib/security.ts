@@ -47,11 +47,24 @@ function rlSecret() {
   return fallbackSecret;
 }
 
-/** Client IP, keyed through an HMAC so raw IPs are never stored. */
-export function clientKey(req: Request): string {
+/**
+ * An opaque, short-lived rate-limit key for the caller. The IP is read from
+ * the request in memory only and never stored or logged: it goes through an
+ * HMAC whose key rotates every hour, so a key from one hour can't be linked
+ * to the next, or reversed to an IP without the server secret. Counters that
+ * use it expire within the hour.
+ */
+export function clientKey(req: Request, now = Date.now()): string {
   const fwd = req.headers.get('x-forwarded-for') ?? '';
   const ip = (req.headers.get('x-real-ip') ?? fwd.split(',')[0] ?? '').trim() || 'unknown';
-  return createHmac('sha256', rlSecret()).update(ip).digest('base64url').slice(0, 22);
+  const hourKey = createHmac('sha256', rlSecret()).update(`hour:${Math.floor(now / 3_600_000)}`).digest();
+  return createHmac('sha256', hourKey).update(ip).digest('base64url').slice(0, 22);
+}
+
+/** The caller's country from Vercel's edge (never stored). Only Vercel's own header is trusted in production. */
+export function clientCountry(req: Request): string | null {
+  const c = req.headers.get('x-vercel-ip-country');
+  return c && /^[A-Za-z]{2}$/.test(c) ? c.toUpperCase() : null;
 }
 
 /* --------------------------------- Cookies -------------------------------- */

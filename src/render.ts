@@ -197,7 +197,7 @@ export async function highlightBlocks(root: ParentNode) {
       const pre = code.parentElement!;
       const label = lang ? langName(resolveLang(lang) ?? undefined) : null;
       if (label && resolveLang(lang)) pre.dataset.lang = label;
-      if (!lang) return;
+      if (!lang || (code.textContent ?? '').length > 300_000) return;
       try {
         const tokens = await tokenize(code.textContent ?? '', lang);
         if (tokens) paintTokens(code, tokens);

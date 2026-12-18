@@ -1,5 +1,5 @@
 import type { PasteMeta, PastePlaintext } from '../shared/format';
-import { api, ApiError } from './api';
+import { api, ApiError, downloadPaste } from './api';
 import { copyButton } from './composer';
 import { DecryptError, fromB64url, keyFromFragment, passwordKeyBytes, unlock } from './crypto';
 import { formatDate, formatRelative, h, svg } from './dom';
@@ -8,8 +8,8 @@ import { highlightBlocks, langName, paintTokens, renderMarkdownFragment, tokeniz
 
 const GONE = 'This paste does not exist, has expired, or was already read.';
 
-export async function renderViewer(main: HTMLElement, id: string) {
-  const fragment = location.hash;
+/** `keyText` is the base64url key from the link, or null for password pastes. */
+export async function renderViewer(main: HTMLElement, id: string, keyText: string | null) {
   main.replaceChildren(h('div', { class: 'state' }, h('p', { class: 'muted' }, 'Loading…')));
 
   let meta: PasteMeta;
@@ -21,7 +21,7 @@ export async function renderViewer(main: HTMLElement, id: string) {
 
   if (meta.hasPassword) return passwordGate(main, id, meta);
 
-  const key = keyFromFragment(fragment);
+  const key = keyText ? keyFromFragment(keyText) : null;
   if (!key) return notice(main, 'This link is incomplete', 'The decryption key after the # is missing or damaged. Ask the sender for the full link.');
 
   if (meta.burn) return burnGate(main, () => openWith(main, id, meta, key));
@@ -99,9 +99,11 @@ function passwordGate(main: HTMLElement, id: string, meta: PasteMeta) {
 async function openWith(main: HTMLElement, id: string, meta: PasteMeta, keyBytes: Uint8Array<ArrayBuffer>, rethrow = false) {
   try {
     const u = await unlock(keyBytes);
-    const data = await api.open(id, u.token);
+    const data = await downloadPaste(id, u.token, (done, total) => {
+      if (total > 1) main.replaceChildren(h('div', { class: 'state' }, h('p', { class: 'muted', role: 'status' }, `Opening ${done} of ${total}…`)));
+    });
     const paste = await u.decrypt(data.ciphertext, data.iv);
-    // A burned paste's key is useless now; keep it out of history and screenshots.
+    // A burned paste's link is useless now; keep it out of history and screenshots.
     if (data.burned && location.hash) history.replaceState(null, '', location.pathname);
     await showPaste(main, paste, meta, data.burned);
   } catch (e) {
@@ -166,7 +168,8 @@ function codeView(body: string, lang?: string) {
   const pre = h('pre', { class: 'code-view', tabindex: 0, 'aria-label': `${langName(lang)} code` }, code);
   const wrap = h('div', { class: 'code-frame' }, gutter, pre);
   wrap.style.setProperty('--gutter-digits', String(Math.max(2, String(lines.length).length)));
-  if (lang)
+  // Highlighting very large files would freeze the tab; show those as plain text.
+  if (lang && body.length <= 300_000)
     void tokenize(body, lang)
       .then((t) => t && paintTokens(code, t))
       .catch(() => undefined);

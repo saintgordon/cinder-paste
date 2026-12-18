@@ -1,18 +1,34 @@
+/**
+ * API handlers. Zero logs: nothing here writes to the console or anywhere
+ * else, and paste IDs travel in request bodies (never URLs), so platform
+ * request logs can't tell which paste a request was for.
+ */
 import {
+  B64URL_PATTERN,
+  CHUNK_CHARS,
+  DEFAULT_STORAGE_CAPACITY,
   ID_PATTERN,
-  MAX_CIPHERTEXT_CHARS,
+  PASTE_OVERHEAD_BYTES,
+  STORAGE_HEADROOM,
   TOKEN_PATTERN,
+  UPLOAD_BUDGET_BYTES,
+  UPLOAD_BUDGET_WINDOW,
+  ciphertextChars,
   expirySeconds,
+  limitForCountry,
   validateCreate,
   type AdminListResponse,
   type CreatePasteResponse,
+  type LimitsResponse,
   type OpenPasteResponse,
   type PasteMeta,
+  type ReadChunkResponse,
 } from '../shared/format.js';
 import { getStore, type Store } from './store.js';
 import {
   DUMMY_HASH,
   SESSION_TTL,
+  clientCountry,
   clientKey,
   randomId,
   readCookie,
@@ -23,7 +39,8 @@ import {
   verifyPassword,
 } from './security.js';
 
-const MAX_BODY_BYTES = MAX_CIPHERTEXT_CHARS + 4096;
+const MAX_BODY_BYTES = CHUNK_CHARS + 8192;
+const GONE = 'This paste does not exist, has expired, or was already read.';
 
 const BASE_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -38,7 +55,12 @@ export function json(status: number, body: unknown, extra: Record<string, string
 
 const err = (status: number, error: string, extra?: Record<string, string>) => json(status, { error }, extra);
 
-async function readJson(req: Request): Promise<{ ok: true; value: unknown } | { ok: false; res: Response }> {
+function capacity(): number {
+  const c = Number(process.env.STORAGE_CAPACITY_BYTES);
+  return Number.isFinite(c) && c > 0 ? c : DEFAULT_STORAGE_CAPACITY;
+}
+
+async function readJson(req: Request): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; res: Response }> {
   const type = req.headers.get('content-type') ?? '';
   if (!type.toLowerCase().startsWith('application/json')) return { ok: false, res: err(415, 'Send JSON.') };
   const len = Number(req.headers.get('content-length') ?? '0');
@@ -46,7 +68,9 @@ async function readJson(req: Request): Promise<{ ok: true; value: unknown } | { 
   const text = await req.text();
   if (text.length > MAX_BODY_BYTES) return { ok: false, res: err(413, 'Paste is too large.') };
   try {
-    return { ok: true, value: JSON.parse(text) };
+    const v = JSON.parse(text) as unknown;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, res: err(400, 'Body must be a JSON object.') };
+    return { ok: true, value: v as Record<string, unknown> };
   } catch {
     return { ok: false, res: err(400, 'Malformed JSON.') };
   }
@@ -57,28 +81,44 @@ async function limited(store: Store, key: string, max: number, windowSeconds: nu
   return n > max ? err(429, 'Too many requests. Try again later.', { 'retry-after': String(windowSeconds) }) : null;
 }
 
+function pasteId(body: Record<string, unknown>): string | null {
+  return typeof body.id === 'string' && ID_PATTERN.test(body.id) ? body.id : null;
+}
+
 /* --------------------------------- Pastes --------------------------------- */
+
+export async function limits(req: Request): Promise<Response> {
+  const country = clientCountry(req);
+  const body: LimitsResponse = { maxBytes: limitForCountry(country), inAustralia: country === 'AU' };
+  return json(200, body);
+}
 
 export async function createPaste(req: Request): Promise<Response> {
   if (!sameOrigin(req)) return err(403, 'Cross-origin request refused.');
   const store = getStore();
-  const rl = await limited(store, `create:${clientKey(req)}`, 30, 600);
+  const who = clientKey(req);
+  const rl = await limited(store, `create:${who}`, 30, 600);
   if (rl) return rl;
 
   const body = await readJson(req);
   if (!body.ok) return body.res;
-  const v = validateCreate(body.value);
-  if (!v.ok) return err(400, v.error);
+  const v = validateCreate(body.value, limitForCountry(clientCountry(req)));
+  if (!v.ok) return err(v.status ?? 400, v.error);
+
+  const totalChars = ciphertextChars(v.value.size);
+  const storedBytes = totalChars + PASTE_OVERHEAD_BYTES;
+  const spent = await store.hit(`budget:${who}`, UPLOAD_BUDGET_WINDOW, v.value.size);
+  if (spent > UPLOAD_BUDGET_BYTES) return err(429, 'Upload limit reached for now. Try again in an hour.', { 'retry-after': String(UPLOAD_BUDGET_WINDOW) });
 
   const ttl = expirySeconds(v.value.expiry)!;
   const now = Date.now();
   const expiresAt = now + ttl * 1000;
+  const uploadToken = v.value.chunks > 1 ? randomId(32) : undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     const id = randomId(16);
-    const created = await store.createPaste(
+    const r = await store.createPaste(
       id,
       {
-        ciphertext: v.value.ciphertext,
         iv: v.value.iv,
         salt: v.value.salt,
         iterations: v.value.iterations,
@@ -86,21 +126,55 @@ export async function createPaste(req: Request): Promise<Response> {
         burn: v.value.burn,
         createdAt: now,
         expiresAt,
+        ttlSeconds: ttl,
+        chunks: v.value.chunks,
+        firstChunk: v.value.data,
+        totalChars,
+        storedBytes,
+        uploadTokenHash: uploadToken ? sha512Hex(uploadToken) : undefined,
       },
-      ttl,
+      { capacity: capacity(), headroom: STORAGE_HEADROOM },
     );
-    if (created) return json(201, { id, expiresAt } satisfies CreatePasteResponse);
+    if (r.status === 'too_big') return err(507, 'Cinder is out of space for a paste this size.');
+    if (r.status === 'created') {
+      const res: CreatePasteResponse = { id, expiresAt };
+      if (uploadToken) res.uploadToken = uploadToken;
+      return json(201, res);
+    }
   }
   return err(500, 'Could not store the paste. Try again.');
 }
 
-export async function pasteMeta(req: Request, id: string): Promise<Response> {
-  if (!ID_PATTERN.test(id)) return err(404, 'This paste does not exist, has expired, or was already read.');
+export async function uploadChunk(req: Request): Promise<Response> {
+  if (!sameOrigin(req)) return err(403, 'Cross-origin request refused.');
+  const store = getStore();
+  const rl = await limited(store, `chunk:${clientKey(req)}`, 60, 600);
+  if (rl) return rl;
+  const body = await readJson(req);
+  if (!body.ok) return body.res;
+  const id = pasteId(body.value);
+  const { uploadToken, index, data } = body.value;
+  if (!id) return err(404, GONE);
+  if (typeof uploadToken !== 'string' || !TOKEN_PATTERN.test(uploadToken)) return err(400, 'Invalid upload token.');
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 1) return err(400, 'Invalid chunk index.');
+  if (typeof data !== 'string' || data.length === 0 || data.length > CHUNK_CHARS || !B64URL_PATTERN.test(data)) return err(400, 'Invalid chunk.');
+  const r = await store.putChunk(id, index, sha512Hex(uploadToken), data);
+  if (r === 'not_found') return err(404, 'This upload has expired. Create the paste again.');
+  if (r === 'denied') return err(403, 'Invalid upload token.');
+  if (r === 'bad_chunk') return err(400, 'Invalid chunk index.');
+  return json(200, { complete: r === 'complete' });
+}
+
+export async function pasteMeta(req: Request): Promise<Response> {
   const store = getStore();
   const rl = await limited(store, `meta:${clientKey(req)}`, 120, 60);
   if (rl) return rl;
+  const body = await readJson(req);
+  if (!body.ok) return body.res;
+  const id = pasteId(body.value);
+  if (!id) return err(404, GONE);
   const m = await store.getMeta(id);
-  if (!m) return err(404, 'This paste does not exist, has expired, or was already read.');
+  if (!m) return err(404, GONE);
   const out: PasteMeta = { hasPassword: !!m.salt, burn: m.burn, createdAt: m.createdAt, expiresAt: m.expiresAt };
   if (m.salt) {
     out.salt = m.salt;
@@ -109,29 +183,55 @@ export async function pasteMeta(req: Request, id: string): Promise<Response> {
   return json(200, out);
 }
 
-export async function openPaste(req: Request, id: string): Promise<Response> {
-  if (!sameOrigin(req)) return err(403, 'Cross-origin request refused.');
-  if (!ID_PATTERN.test(id)) return err(404, 'This paste does not exist, has expired, or was already read.');
-  const store = getStore();
+async function guessGuard(store: Store, req: Request, id: string) {
   const who = clientKey(req);
-  // Overall opens per client, plus failed guesses per client per paste (successful re-reads don't count).
-  const rl = await limited(store, `open:${who}`, 60, 600);
-  if (rl) return rl;
+  const rl = await limited(store, `open:${who}`, 120, 600);
+  if (rl) return { res: rl, failKey: '' };
   const failKey = `fail:${who}:${id}`;
-  if ((await store.peek(failKey)) >= 10) return err(429, 'Too many wrong attempts. Try again in 15 minutes.', { 'retry-after': '900' });
+  if ((await store.peek(failKey)) >= 10) return { res: err(429, 'Too many wrong attempts. Try again later.', { 'retry-after': '900' }), failKey };
+  return { res: null, failKey };
+}
 
+export async function openPaste(req: Request): Promise<Response> {
+  if (!sameOrigin(req)) return err(403, 'Cross-origin request refused.');
+  const store = getStore();
   const body = await readJson(req);
   if (!body.ok) return body.res;
-  const token = (body.value as { token?: unknown } | null)?.token;
+  const id = pasteId(body.value);
+  if (!id) return err(404, GONE);
+  const { res, failKey } = await guessGuard(store, req, id);
+  if (res) return res;
+  const token = body.value.token;
   if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) return err(400, 'Invalid token.');
 
   const r = await store.openPaste(id, sha512Hex(Buffer.from(token, 'base64url')));
-  if (r.status === 'not_found') return err(404, 'This paste does not exist, has expired, or was already read.');
+  if (r.status === 'not_found') return err(404, GONE);
   if (r.status === 'denied') {
     await store.hit(failKey, 900);
     return err(403, 'Wrong password or key.');
   }
-  return json(200, { ciphertext: r.ciphertext, iv: r.iv, burned: r.burned } satisfies OpenPasteResponse);
+  return json(200, { iv: r.iv, data: r.data, chunks: r.chunks, burned: r.burned } satisfies OpenPasteResponse);
+}
+
+export async function readChunk(req: Request): Promise<Response> {
+  if (!sameOrigin(req)) return err(403, 'Cross-origin request refused.');
+  const store = getStore();
+  const body = await readJson(req);
+  if (!body.ok) return body.res;
+  const id = pasteId(body.value);
+  if (!id) return err(404, GONE);
+  const { res, failKey } = await guessGuard(store, req, id);
+  if (res) return res;
+  const { token, index } = body.value;
+  if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) return err(400, 'Invalid token.');
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 1) return err(400, 'Invalid chunk index.');
+  const r = await store.readChunk(id, index, sha512Hex(Buffer.from(token, 'base64url')));
+  if (r.status === 'not_found') return err(404, GONE);
+  if (r.status === 'denied') {
+    await store.hit(failKey, 900);
+    return err(403, 'Wrong password or key.');
+  }
+  return json(200, { data: r.data } satisfies ReadChunkResponse);
 }
 
 /* ---------------------------------- Admin --------------------------------- */
@@ -150,7 +250,7 @@ export async function adminLogin(req: Request): Promise<Response> {
 
   const body = await readJson(req);
   if (!body.ok) return body.res;
-  const password = (body.value as { password?: unknown } | null)?.password;
+  const password = body.value.password;
   if (typeof password !== 'string' || password.length === 0 || password.length > 1024) return err(400, 'Enter the password.');
 
   const configured = process.env.ADMIN_PASSWORD_HASH;
@@ -177,50 +277,50 @@ export async function adminList(req: Request): Promise<Response> {
   const store = getStore();
   if (!(await isAdmin(req, store))) return err(401, 'Sign in first.');
   const pastes = await store.listPastes();
-  const body: AdminListResponse = { count: pastes.length, totalBytes: pastes.reduce((s, p) => s + p.size, 0), pastes };
+  const body: AdminListResponse = { count: pastes.length, totalBytes: await store.usedBytes(), capacityBytes: capacity(), pastes };
   return json(200, body);
 }
 
-export async function adminDelete(req: Request, id: string): Promise<Response> {
+export async function adminDelete(req: Request): Promise<Response> {
   if (!sameOrigin(req)) return err(403, 'Cross-origin request refused.');
   const store = getStore();
   if (!(await isAdmin(req, store))) return err(401, 'Sign in first.');
-  if (!ID_PATTERN.test(id)) return err(400, 'Invalid paste ID.');
+  const body = await readJson(req);
+  if (!body.ok) return body.res;
+  const id = pasteId(body.value);
+  if (!id) return err(400, 'Invalid paste ID.');
   const deleted = await store.deletePaste(id);
   return deleted ? json(200, { ok: true }) : err(404, 'No such paste.');
 }
 
 /* --------------------------------- Routing -------------------------------- */
 
-type Handler = (req: Request, id: string) => Promise<Response>;
-const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
-  { method: 'POST', pattern: /^\/api\/paste$/, handler: (r) => createPaste(r) },
-  { method: 'GET', pattern: /^\/api\/paste\/([^/]+)\/meta$/, handler: pasteMeta },
-  { method: 'POST', pattern: /^\/api\/paste\/([^/]+)\/open$/, handler: openPaste },
-  { method: 'POST', pattern: /^\/api\/admin\/login$/, handler: (r) => adminLogin(r) },
-  { method: 'POST', pattern: /^\/api\/admin\/logout$/, handler: (r) => adminLogout(r) },
-  { method: 'GET', pattern: /^\/api\/admin\/session$/, handler: (r) => adminSession(r) },
-  { method: 'GET', pattern: /^\/api\/admin\/pastes$/, handler: (r) => adminList(r) },
-  { method: 'DELETE', pattern: /^\/api\/admin\/pastes\/([^/]+)$/, handler: adminDelete },
-];
+type Handler = (req: Request) => Promise<Response>;
+const routes: Record<string, { method: string; handler: Handler }> = {
+  '/api/limits': { method: 'GET', handler: limits },
+  '/api/paste': { method: 'POST', handler: createPaste },
+  '/api/paste/chunk': { method: 'POST', handler: uploadChunk },
+  '/api/paste/meta': { method: 'POST', handler: pasteMeta },
+  '/api/paste/open': { method: 'POST', handler: openPaste },
+  '/api/paste/read': { method: 'POST', handler: readChunk },
+  '/api/admin/login': { method: 'POST', handler: adminLogin },
+  '/api/admin/logout': { method: 'POST', handler: adminLogout },
+  '/api/admin/session': { method: 'GET', handler: adminSession },
+  '/api/admin/pastes': { method: 'GET', handler: adminList },
+  '/api/admin/delete': { method: 'POST', handler: adminDelete },
+};
 
 /** Dispatch by path. Used by the Vercel function entry points, the dev server and the tests. */
 export async function route(req: Request): Promise<Response> {
-  const path = new URL(req.url).pathname;
-  let pathMatched = false;
-  for (const r of routes) {
-    const m = r.pattern.exec(path);
-    if (!m) continue;
-    pathMatched = true;
-    if (r.method !== req.method) continue;
-    try {
-      return await r.handler(req, decodeURIComponent(m[1] ?? ''));
-    } catch (e) {
-      const msg = (e as Error).message;
-      console.error('handler error', (e as Error).name);
-      if (msg === 'Storage is not configured.') return err(503, 'Cinder storage is not set up yet.');
-      return err(500, 'Something went wrong on our side.');
-    }
+  const path = new URL(req.url).pathname.replace(/\/+$/, '');
+  const r = Object.hasOwn(routes, path) ? routes[path] : undefined;
+  if (!r) return err(404, 'Not found.');
+  if (r.method !== req.method) return err(405, 'Method not allowed.');
+  try {
+    return await r.handler(req);
+  } catch (e) {
+    // Zero logs: report a generic error to the caller and record nothing.
+    if ((e as Error)?.message === 'Storage is not configured.') return err(503, 'Cinder storage is not set up yet.');
+    return err(500, 'Something went wrong on our side.');
   }
-  return pathMatched ? err(405, 'Method not allowed.') : err(404, 'Not found.');
 }

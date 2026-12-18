@@ -1,6 +1,6 @@
-import { DEFAULT_EXPIRY, EXPIRY_OPTIONS, MAX_PADDED_BYTES, type ContentKind, type ExpiryId } from '../shared/format';
-import { api, ApiError } from './api';
-import { PasteTooLargeError, seal } from './crypto';
+import { DEFAULT_EXPIRY, EXPIRY_OPTIONS, LIMIT_ELSEWHERE, type ContentKind, type ExpiryId } from '../shared/format';
+import { api, ApiError, uploadPaste } from './api';
+import { PasteTooLargeError, paddedSize, seal } from './crypto';
 import { clear, formatDate, h, svg } from './dom';
 import { createEditor } from './editor';
 import { icons } from './icons';
@@ -190,12 +190,28 @@ export function renderComposer(main: HTMLElement) {
     }
   }
 
-  const byteLen = (s: string) => new TextEncoder().encode(s).length;
+  // Size limit: 5 MB in Australia, 1 MB elsewhere (the server decides from Vercel's country header).
+  let maxBytes = LIMIT_ELSEWHERE;
+  void api
+    .limits()
+    .then((l) => {
+      maxBytes = l.maxBytes;
+      updateMeter();
+    })
+    .catch(() => undefined);
+
+  const MB = 1024 * 1024;
+  const fmtMB = (n: number) => (n < MB ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / MB).toFixed(1)} MB`);
+  let meterTimer = 0;
   function updateMeter() {
-    const n = byteLen(editor.value());
-    const limit = MAX_PADDED_BYTES - 200;
-    meter.textContent = n > limit * 0.8 ? `${Math.round(n / 1024)} of ${Math.floor(limit / 1024)} KB` : '';
-    meter.classList.toggle('is-over', n > limit);
+    clearTimeout(meterTimer);
+    meterTimer = window.setTimeout(() => {
+      // Body bytes + ~64 bytes of header, then the padding bucket the server will see.
+      const n = new TextEncoder().encode(editor.value()).length + 64;
+      const padded = paddedSize(n);
+      meter.textContent = padded > maxBytes * 0.5 ? `${fmtMB(n)} of ${fmtMB(maxBytes)}` : '';
+      meter.classList.toggle('is-over', padded > maxBytes);
+    }, 150);
   }
 
   function showError(msg: string) {
@@ -221,16 +237,23 @@ export function renderComposer(main: HTMLElement) {
     try {
       const expiry = expirySelect.value as ExpiryId;
       const burnOn = burn.getAttribute('aria-checked') === 'true';
-      const sealed = await seal({ kind, body, ...(kind === 'code' ? { lang: langSelect.value } : {}) }, password.value || undefined);
-      const res = await api.create({
-        ciphertext: sealed.ciphertext,
-        iv: sealed.iv,
-        tokenHash: sealed.tokenHash,
-        expiry,
-        burn: burnOn,
-        ...(sealed.salt ? { salt: sealed.salt, iterations: sealed.iterations } : {}),
-      });
-      const url = `${location.origin}/p/${res.id}${sealed.fragmentKey ? '#' + sealed.fragmentKey : ''}`;
+      const sealed = await seal({ kind, body, ...(kind === 'code' ? { lang: langSelect.value } : {}) }, password.value || undefined, undefined, maxBytes);
+      const res = await uploadPaste(
+        {
+          ciphertext: sealed.ciphertext,
+          size: sealed.size,
+          iv: sealed.iv,
+          tokenHash: sealed.tokenHash,
+          expiry,
+          burn: burnOn,
+          ...(sealed.salt ? { salt: sealed.salt, iterations: sealed.iterations } : {}),
+        },
+        (done, total) => {
+          if (total > 1) createBtn.textContent = `Saving ${Math.min(done + 1, total)} of ${total}…`;
+        },
+      );
+      // Everything after the # stays in the browser: the server never learns which paste a link points to.
+      const url = `${location.origin}/p#${res.id}${sealed.fragmentKey ? '.' + sealed.fragmentKey : ''}`;
       showResult(url, res.expiresAt, burnOn, !!sealed.salt);
     } catch (e) {
       showError(e instanceof PasteTooLargeError || e instanceof ApiError ? e.message : 'Encryption failed in this browser. Try a current version of Chrome, Firefox, Safari or Edge.');

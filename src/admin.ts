@@ -63,12 +63,12 @@ async function dashboard(main: HTMLElement) {
   );
   byLinkForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const m = /([A-Za-z0-9_-]{22})(?:#.*)?$/.exec(byLink.value.trim().replace(/\/$/, ''));
-    if (!m || !ID_PATTERN.test(m[1]!)) {
+    const id = idFromLink(byLink.value);
+    if (!id) {
       flash.textContent = 'That is not a Cinder link or paste ID.';
       return;
     }
-    await remove(m[1]!);
+    await remove(id);
     byLink.value = '';
   });
 
@@ -147,7 +147,7 @@ async function dashboard(main: HTMLElement) {
   async function load() {
     try {
       const data = await api.adminList();
-      summary.textContent = `${data.count} ${data.count === 1 ? 'paste' : 'pastes'} · ${formatBytes(data.totalBytes)} of ciphertext`;
+      summary.textContent = `${data.count} ${data.count === 1 ? 'paste' : 'pastes'} · ${formatBytes(data.totalBytes)} of ${formatBytes(data.capacityBytes)} storage used`;
       tbody.replaceChildren(...data.pastes.map(row));
       table.hidden = data.count === 0;
       empty.hidden = data.count !== 0;
@@ -158,4 +158,14 @@ async function dashboard(main: HTMLElement) {
   }
 
   await load();
+}
+
+/** Accepts a bare ID, a /p#<id>.<key> link, a /p#<id> password link, or an older /p/<id>#<key> link. */
+export function idFromLink(input: string): string | null {
+  const v = input.trim();
+  if (ID_PATTERN.test(v)) return v;
+  const hash = /#([A-Za-z0-9_-]{22})(?:\.[A-Za-z0-9_-]*)?$/.exec(v);
+  if (hash && !/\/p\/[A-Za-z0-9_-]{22}#/.test(v)) return hash[1]!;
+  const legacy = /\/p\/([A-Za-z0-9_-]{22})(?:[#?].*)?$/.exec(v);
+  return legacy ? legacy[1]! : null;
 }

@@ -46,7 +46,9 @@ test('create and read a Markdown paste; plaintext and key never leave the browse
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   const link = await create(page, { text: `# Heading\n\n**bold** ${SECRET}\n\n\`\`\`python\ndef hi():\n    return 42\n\`\`\`\n` });
-  const key = link.split('#')[1]!;
+  const [id, key] = new URL(link).hash.slice(1).split('.') as [string, string];
+  expect(new URL(link).pathname).toBe('/p');
+  expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
   expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
   await page.goto(link);
@@ -60,6 +62,8 @@ test('create and read a Markdown paste; plaintext and key never leave the browse
     expect(s).not.toContain(SECRET);
     expect(s).not.toContain(key);
   }
+  // The paste ID travels only in request bodies, never in a URL a log could record.
+  for (const u of urls) expect(u).not.toContain(id);
   expect(errors).toEqual([]);
 });
 
@@ -80,7 +84,7 @@ test('burn after reading: one view, then gone', async ({ page, context }) => {
 
 test('password paste: wrong password does not burn it, right one opens it', async ({ page }) => {
   const link = await create(page, { text: SECRET, burn: true, password: 'blue-otter-42', kind: 'Text' });
-  expect(link).not.toContain('#');
+  expect(new URL(link).hash).toMatch(/^#[A-Za-z0-9_-]{22}$/);
   await page.goto(link);
   await page.getByLabel('Password', { exact: true }).fill('wrong-password');
   await page.getByRole('button', { name: 'Unlock and delete' }).click();
@@ -133,15 +137,16 @@ test('hostile Markdown is neutralised', async ({ page }) => {
 
 test('a link without its key explains what is wrong', async ({ page }) => {
   const link = await create(page, { text: 'hello' });
-  await page.goto(link.split('#')[0]!);
+  await page.goto(link.split('.').slice(0, -1).join('.'));
   await expect(page.getByRole('heading', { name: 'This link is incomplete' })).toBeVisible();
 });
 
 test('a tampered key is refused and does not reveal the paste', async ({ page }) => {
   const link = await create(page, { text: SECRET });
-  const [base, key] = link.split('#') as [string, string];
+  const cut = link.lastIndexOf('.');
+  const key = link.slice(cut + 1);
   const bad = (key[0] === 'A' ? 'B' : 'A') + key.slice(1);
-  await page.goto(`${base}#${bad}`);
+  await page.goto(`${link.slice(0, cut)}.${bad}`);
   await expect(page.getByRole('heading', { name: 'This link does not open this paste' })).toBeVisible();
   await expect(page.locator('body')).not.toContainText(SECRET);
 });
@@ -158,4 +163,23 @@ test('works on a phone @mobile', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Phone' })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
+});
+
+test.describe('in Australia', () => {
+  test.use({ extraHTTPHeaders: { 'x-vercel-ip-country': 'AU' } });
+
+  test('a 2 MB paste is accepted and opens intact', async ({ page }) => {
+    const big = 'x'.repeat(2 * 1024 * 1024); // 2 MB
+    const link = await create(page, { text: big, kind: 'Text' });
+    await page.goto(link);
+    await expect(page.locator('pre.plain')).toBeVisible({ timeout: 30_000 });
+    expect(await page.locator('pre.plain').evaluate((el) => el.textContent!.length)).toBe(big.length);
+  });
+});
+
+test('outside Australia a 2 MB paste is refused with a clear message', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Paste content').fill('x'.repeat(2 * 1024 * 1024));
+  await page.getByRole('button', { name: 'Create paste' }).click();
+  await expect(page.getByRole('alert')).toContainText('The limit is 1 MB (5 MB in Australia)');
 });

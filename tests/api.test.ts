@@ -1,38 +1,169 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { route } from '../lib/handlers';
 import { MemoryStore, setStoreForTests } from '../lib/store';
 import { hashPassword, sha512Hex } from '../lib/security';
 import { seal, unlock, keyFromFragment } from '../src/crypto';
-import { EXPIRY_OPTIONS, MAX_CIPHERTEXT_CHARS } from '../shared/format';
+import { CHUNK_CHARS, EXPIRY_OPTIONS, LIMIT_AUSTRALIA, LIMIT_ELSEWHERE, chunkCount, ciphertextChars } from '../shared/format';
 
 const ORIGIN = 'https://cinder.test';
 let store: MemoryStore;
 let ipCounter = 0;
 
 function req(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-  const h: Record<string, string> = { host: 'cinder.test', 'x-real-ip': headers['x-real-ip'] ?? `10.0.0.${ipCounter}`, ...headers };
+  const h: Record<string, string> = { host: 'cinder.test', 'x-real-ip': headers['x-real-ip'] ?? `10.0.${Math.floor(ipCounter / 250)}.${ipCounter % 250}`, ...headers };
   if (method !== 'GET' && !('origin' in headers)) h.origin = ORIGIN;
   if (body !== undefined) h['content-type'] = 'application/json';
   return route(new Request(ORIGIN + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }));
 }
 
+/** A fake sealed paste of a given padded size (the server never looks inside the ciphertext). */
+function fakeSealed(size: number) {
+  return { ciphertext: 'A'.repeat(ciphertextChars(size)), size, iv: 'A'.repeat(16), tokenHash: 'a'.repeat(128) };
+}
+
+type Sealedish = { ciphertext: string; size: number; iv: string; tokenHash: string; salt?: string; iterations?: number };
+
+async function upload(s: Sealedish, opts: { burn?: boolean; expiry?: string; country?: string; ip?: string } = {}) {
+  const headers: Record<string, string> = {};
+  if (opts.country) headers['x-vercel-ip-country'] = opts.country;
+  if (opts.ip) headers['x-real-ip'] = opts.ip;
+  const chunks = chunkCount(s.ciphertext.length);
+  const res = await req(
+    'POST',
+    '/api/paste',
+    {
+      iv: s.iv,
+      tokenHash: s.tokenHash,
+      expiry: opts.expiry ?? '1d',
+      burn: opts.burn ?? false,
+      size: s.size,
+      chunks,
+      data: s.ciphertext.slice(0, CHUNK_CHARS),
+      ...(s.salt ? { salt: s.salt, iterations: s.iterations } : {}),
+    },
+    headers,
+  );
+  const body = (await res.clone().json()) as { id: string; uploadToken?: string };
+  for (let i = 1; i < chunks && res.status === 201; i++) {
+    const r = await req('POST', '/api/paste/chunk', { id: body.id, uploadToken: body.uploadToken, index: i, data: s.ciphertext.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS) }, headers);
+    expect(r.status).toBe(200);
+  }
+  return { res, id: body.id, uploadToken: body.uploadToken };
+}
+
 async function createSealed(opts: { burn?: boolean; expiry?: string; password?: string } = {}) {
   const s = await seal({ kind: 'markdown', body: '# secret' }, opts.password, 210_000);
-  const res = await req('POST', '/api/paste', {
-    ciphertext: s.ciphertext,
-    iv: s.iv,
-    tokenHash: s.tokenHash,
-    expiry: opts.expiry ?? '1d',
-    burn: opts.burn ?? false,
-    ...(s.salt ? { salt: s.salt, iterations: s.iterations } : {}),
-  });
-  return { s, res, id: ((await res.clone().json()) as { id: string }).id };
+  return { s, ...(await upload(s, opts)) };
 }
 
 beforeEach(() => {
   store = new MemoryStore();
   setStoreForTests(store);
   ipCounter++;
+});
+
+afterEach(() => {
+  delete process.env.STORAGE_CAPACITY_BYTES;
+});
+
+describe('limits by country', () => {
+  it('gives Australia 5 MB and everyone else 1 MB', async () => {
+    expect(await (await req('GET', '/api/limits', undefined, { 'x-vercel-ip-country': 'AU' })).json()).toEqual({ maxBytes: LIMIT_AUSTRALIA, inAustralia: true });
+    expect(await (await req('GET', '/api/limits', undefined, { 'x-vercel-ip-country': 'US' })).json()).toEqual({ maxBytes: LIMIT_ELSEWHERE, inAustralia: false });
+    expect(await (await req('GET', '/api/limits')).json()).toEqual({ maxBytes: LIMIT_ELSEWHERE, inAustralia: false });
+  });
+
+  it('accepts a 1 MB paste everywhere but a bigger one only from Australia', async () => {
+    expect((await upload(fakeSealed(LIMIT_ELSEWHERE), { country: 'NZ' })).res.status).toBe(201);
+    const over = await upload(fakeSealed(LIMIT_ELSEWHERE + 256 * 1024), { country: 'NZ' });
+    expect(over.res.status).toBe(413);
+    expect(((await over.res.json()) as { error: string }).error).toContain('5 MB in Australia');
+    expect((await upload(fakeSealed(LIMIT_AUSTRALIA), { country: 'AU' })).res.status).toBe(201);
+    expect((await upload(fakeSealed(LIMIT_AUSTRALIA + 256 * 1024), { country: 'AU' })).res.status).toBe(400);
+  });
+});
+
+describe('big pastes travel in pieces', () => {
+  it('stores a 5 MB paste in 3 pieces and reads it back', async () => {
+    const body = 'z'.repeat(5 * 1024 * 1024 - 200);
+    const s = await seal({ kind: 'text', body }, undefined, undefined, LIMIT_AUSTRALIA);
+    expect(chunkCount(s.ciphertext.length)).toBe(3);
+    const { res, id } = await upload(s, { country: 'AU' });
+    expect(res.status).toBe(201);
+
+    const u = await unlock(keyFromFragment(s.fragmentKey!)!);
+    const first = (await (await req('POST', '/api/paste/open', { id, token: u.token })).json()) as { iv: string; data: string; chunks: number };
+    expect(first.chunks).toBe(3);
+    const parts = [first.data];
+    for (let i = 1; i < 3; i++) parts.push(((await (await req('POST', '/api/paste/read', { id, token: u.token, index: i })).json()) as { data: string }).data);
+    expect((await u.decrypt(parts.join(''), first.iv)).body.length).toBe(body.length);
+  });
+
+  it('hides a paste until every piece has arrived, and rejects bad pieces', async () => {
+    const s = fakeSealed(LIMIT_AUSTRALIA);
+    const res = await req('POST', '/api/paste', { iv: s.iv, tokenHash: s.tokenHash, expiry: '1d', burn: false, size: s.size, chunks: 3, data: s.ciphertext.slice(0, CHUNK_CHARS) }, { 'x-vercel-ip-country': 'AU' });
+    const { id, uploadToken } = (await res.json()) as { id: string; uploadToken: string };
+    expect(uploadToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await req('POST', '/api/paste/meta', { id })).status).toBe(404);
+    expect((await req('POST', '/api/paste/chunk', { id, uploadToken: 'B'.repeat(43), index: 1, data: 'A'.repeat(CHUNK_CHARS) })).status).toBe(403);
+    expect((await req('POST', '/api/paste/chunk', { id, uploadToken, index: 1, data: 'A'.repeat(10) })).status).toBe(400);
+    expect((await req('POST', '/api/paste/chunk', { id, uploadToken, index: 3, data: 'A'.repeat(10) })).status).toBe(400);
+    expect((await req('POST', '/api/paste/chunk', { id, uploadToken, index: 1, data: s.ciphertext.slice(CHUNK_CHARS, 2 * CHUNK_CHARS) })).status).toBe(200);
+    expect((await req('POST', '/api/paste/meta', { id })).status).toBe(404);
+    const last = await req('POST', '/api/paste/chunk', { id, uploadToken, index: 2, data: s.ciphertext.slice(2 * CHUNK_CHARS) });
+    expect(await last.json()).toEqual({ complete: true });
+    expect((await req('POST', '/api/paste/meta', { id })).status).toBe(200);
+    expect((await req('POST', '/api/paste/chunk', { id, uploadToken, index: 1, data: s.ciphertext.slice(CHUNK_CHARS, 2 * CHUNK_CHARS) })).status).toBe(404);
+  });
+
+  it('drops unfinished pastes after the upload window', async () => {
+    const s = fakeSealed(LIMIT_AUSTRALIA);
+    const res = await req('POST', '/api/paste', { iv: s.iv, tokenHash: s.tokenHash, expiry: '1d', burn: false, size: s.size, chunks: 3, data: s.ciphertext.slice(0, CHUNK_CHARS) }, { 'x-vercel-ip-country': 'AU' });
+    expect(res.status).toBe(201);
+    expect(await store.usedBytes()).toBeGreaterThan(0);
+    store.now = () => Date.now() + 601 * 1000;
+    expect(await store.usedBytes()).toBe(0);
+  });
+
+  it('burns a big paste: each piece can be read once, then it is gone', async () => {
+    const s = await seal({ kind: 'text', body: 'q'.repeat(4 * 1024 * 1024) }, undefined, undefined, LIMIT_AUSTRALIA);
+    const { id } = await upload(s, { country: 'AU', burn: true });
+    const u = await unlock(keyFromFragment(s.fragmentKey!)!);
+    const first = (await (await req('POST', '/api/paste/open', { id, token: u.token })).json()) as { chunks: number; burned: boolean };
+    expect(first.burned).toBe(true);
+    expect((await req('POST', '/api/paste/meta', { id })).status).toBe(404);
+    expect((await req('POST', '/api/paste/open', { id, token: u.token })).status).toBe(404);
+    expect((await req('POST', '/api/paste/read', { id, token: 'C'.repeat(43), index: 1 })).status).toBe(403);
+    expect((await req('POST', '/api/paste/read', { id, token: u.token, index: 1 })).status).toBe(200);
+    expect((await req('POST', '/api/paste/read', { id, token: u.token, index: 1 })).status).toBe(404);
+  });
+});
+
+describe('storage cleanup', () => {
+  it('deletes the oldest pastes so 5 MB stays free', async () => {
+    const MB = 1024 * 1024;
+    process.env.STORAGE_CAPACITY_BYTES = String(12 * MB);
+    let t = Date.now();
+    store.now = () => t;
+    const ids: string[] = [];
+    // Each paste stores ~1.33 MB of ciphertext; 12 MB capacity minus 5 MB headroom fits about 5.
+    for (let i = 0; i < 7; i++) {
+      t += 1000;
+      const { res, id } = await upload(fakeSealed(LIMIT_ELSEWHERE), { ip: `198.51.100.${i}` });
+      expect(res.status).toBe(201);
+      ids.push(id);
+    }
+    const left = (await store.listPastes()).map((p) => p.id);
+    expect(left).not.toContain(ids[0]);
+    expect(left).not.toContain(ids[1]);
+    expect(left).toContain(ids[6]);
+    expect(12 * MB - (await store.usedBytes())).toBeGreaterThanOrEqual(5 * MB);
+  });
+
+  it('refuses a paste that could never fit', async () => {
+    process.env.STORAGE_CAPACITY_BYTES = String(5 * 1024 * 1024);
+    expect((await upload(fakeSealed(LIMIT_ELSEWHERE))).res.status).toBe(507);
+  });
 });
 
 describe('create', () => {
@@ -56,21 +187,26 @@ describe('create', () => {
     }
   });
 
-  it('rejects oversize, malformed and extra-field bodies', async () => {
-    const base = { ciphertext: 'A'.repeat(100), iv: 'A'.repeat(16), tokenHash: 'a'.repeat(128), expiry: '1d', burn: false };
-    expect((await req('POST', '/api/paste', { ...base, ciphertext: 'A'.repeat(MAX_CIPHERTEXT_CHARS + 1) })).status).toBe(400);
-    expect((await req('POST', '/api/paste', { ...base, ciphertext: 'A'.repeat(MAX_CIPHERTEXT_CHARS + 10_000) })).status).toBe(413);
+  it('rejects malformed and extra-field bodies', async () => {
+    const s = fakeSealed(1024);
+    const base = { iv: s.iv, tokenHash: s.tokenHash, expiry: '1d', burn: false, size: 1024, chunks: 1, data: s.ciphertext };
+    expect((await req('POST', '/api/paste', base)).status).toBe(201);
     expect((await req('POST', '/api/paste', { ...base, extra: 1 })).status).toBe(400);
     expect((await req('POST', '/api/paste', { ...base, iv: 'short' })).status).toBe(400);
-    expect((await req('POST', '/api/paste', { ...base, ciphertext: '<script>' })).status).toBe(400);
+    expect((await req('POST', '/api/paste', { ...base, data: '<script>' + s.ciphertext.slice(8) })).status).toBe(400);
+    expect((await req('POST', '/api/paste', { ...base, data: s.ciphertext.slice(1) })).status).toBe(400);
+    expect((await req('POST', '/api/paste', { ...base, size: 3000 })).status).toBe(400);
+    expect((await req('POST', '/api/paste', { ...base, chunks: 2 })).status).toBe(400);
     expect((await req('POST', '/api/paste', { ...base, burn: 'yes' })).status).toBe(400);
     expect((await req('POST', '/api/paste', { ...base, salt: 'A'.repeat(22) })).status).toBe(400);
     expect((await req('POST', '/api/paste', { ...base, salt: 'A'.repeat(22), iterations: 1000 })).status).toBe(400);
     expect((await req('POST', '/api/paste', [1, 2])).status).toBe(400);
+    expect((await req('POST', '/api/paste', { ...base, data: 'A'.repeat(CHUNK_CHARS + 10_000) })).status).toBe(413);
   });
 
   it('refuses cross-origin and missing-origin writes', async () => {
-    const body = { ciphertext: 'A'.repeat(100), iv: 'A'.repeat(16), tokenHash: 'a'.repeat(128), expiry: '1d', burn: false };
+    const s = fakeSealed(1024);
+    const body = { iv: s.iv, tokenHash: s.tokenHash, expiry: '1d', burn: false, size: 1024, chunks: 1, data: s.ciphertext };
     expect((await req('POST', '/api/paste', body, { origin: 'https://evil.example' })).status).toBe(403);
     const r = await route(new Request(ORIGIN + '/api/paste', { method: 'POST', headers: { host: 'cinder.test', 'content-type': 'application/json' }, body: JSON.stringify(body) }));
     expect(r.status).toBe(403);
@@ -78,41 +214,44 @@ describe('create', () => {
 
   it('rate limits creation per client', async () => {
     const statuses: number[] = [];
-    for (let i = 0; i < 32; i++) statuses.push((await createSealed()).res.status);
+    for (let i = 0; i < 32; i++) statuses.push((await upload(fakeSealed(1024), { ip: '203.0.113.7' })).res.status);
     expect(statuses.slice(0, 30).every((s) => s === 201)).toBe(true);
     expect(statuses.at(-1)).toBe(429);
+  });
+
+  it('caps how many bytes one client can store per hour', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) statuses.push((await upload(fakeSealed(LIMIT_AUSTRALIA), { ip: '203.0.113.9', country: 'AU' })).res.status);
+    expect(statuses.slice(0, 5).every((s) => s === 201)).toBe(true);
+    expect(statuses[5]).toBe(429);
   });
 });
 
 describe('meta and open', () => {
   it('opens with the right token and refuses a wrong one without burning', async () => {
     const { s, id } = await createSealed({ burn: true });
-    const meta = await req('GET', `/api/paste/${id}/meta`);
-    expect(await meta.json()).toMatchObject({ hasPassword: false, burn: true });
+    expect(await (await req('POST', '/api/paste/meta', { id })).json()).toMatchObject({ hasPassword: false, burn: true });
 
-    const wrong = await req('POST', `/api/paste/${id}/open`, { token: 'B'.repeat(43) });
+    const wrong = await req('POST', '/api/paste/open', { id, token: 'B'.repeat(43) });
     expect(wrong.status).toBe(403);
-    expect(await wrong.text()).not.toContain('ciphertext');
-    expect((await req('GET', `/api/paste/${id}/meta`)).status).toBe(200); // still there
+    expect(await wrong.text()).not.toContain('"data"');
+    expect((await req('POST', '/api/paste/meta', { id })).status).toBe(200);
 
     const u = await unlock(keyFromFragment(s.fragmentKey!)!);
-    const ok = await req('POST', `/api/paste/${id}/open`, { token: u.token });
+    const ok = await req('POST', '/api/paste/open', { id, token: u.token });
     expect(ok.status).toBe(200);
-    const data = (await ok.json()) as { ciphertext: string; iv: string; burned: boolean };
-    expect(data.burned).toBe(true);
-    expect((await u.decrypt(data.ciphertext, data.iv)).body).toBe('# secret');
+    const data = (await ok.json()) as { data: string; iv: string; burned: boolean; chunks: number };
+    expect(data).toMatchObject({ burned: true, chunks: 1 });
+    expect((await u.decrypt(data.data, data.iv)).body).toBe('# secret');
 
-    // Burned: gone for everyone.
-    expect((await req('GET', `/api/paste/${id}/meta`)).status).toBe(404);
-    expect((await req('POST', `/api/paste/${id}/open`, { token: u.token })).status).toBe(404);
+    expect((await req('POST', '/api/paste/meta', { id })).status).toBe(404);
+    expect((await req('POST', '/api/paste/open', { id, token: u.token })).status).toBe(404);
   });
 
   it('delivers a burn paste to only one of many concurrent readers', async () => {
     const { s, id } = await createSealed({ burn: true });
     const u = await unlock(keyFromFragment(s.fragmentKey!)!);
-    const results = await Promise.all(
-      Array.from({ length: 8 }, (_, i) => req('POST', `/api/paste/${id}/open`, { token: u.token }, { 'x-real-ip': `172.16.0.${i}` })),
-    );
+    const results = await Promise.all(Array.from({ length: 8 }, (_, i) => req('POST', '/api/paste/open', { id, token: u.token }, { 'x-real-ip': `172.16.0.${i}` })));
     expect(results.filter((r) => r.status === 200)).toHaveLength(1);
     expect(results.filter((r) => r.status === 404)).toHaveLength(7);
   });
@@ -120,23 +259,23 @@ describe('meta and open', () => {
   it('keeps non-burn pastes readable repeatedly (re-reads are not counted as guesses)', async () => {
     const { s, id } = await createSealed();
     const u = await unlock(keyFromFragment(s.fragmentKey!)!);
-    for (let i = 0; i < 15; i++) expect((await req('POST', `/api/paste/${id}/open`, { token: u.token })).status).toBe(200);
+    for (let i = 0; i < 15; i++) expect((await req('POST', '/api/paste/open', { id, token: u.token })).status).toBe(200);
   });
 
   it('exposes salt and iterations only for password pastes', async () => {
     const { id } = await createSealed({ password: 'pw' });
-    const m = (await (await req('GET', `/api/paste/${id}/meta`)).json()) as Record<string, unknown>;
+    const m = (await (await req('POST', '/api/paste/meta', { id })).json()) as Record<string, unknown>;
     expect(m.hasPassword).toBe(true);
     expect(m.salt).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(m.iterations).toBe(210_000);
-    expect(m).not.toHaveProperty('ciphertext');
+    expect(m).not.toHaveProperty('data');
     expect(m).not.toHaveProperty('tokenHash');
   });
 
   it('rate limits guessing on one paste', async () => {
     const { id } = await createSealed({ password: 'pw' });
     const statuses: number[] = [];
-    for (let i = 0; i < 11; i++) statuses.push((await req('POST', `/api/paste/${id}/open`, { token: 'C'.repeat(43) })).status);
+    for (let i = 0; i < 11; i++) statuses.push((await req('POST', '/api/paste/open', { id, token: 'C'.repeat(43) })).status);
     expect(statuses.slice(0, 10).every((s) => s === 403)).toBe(true);
     expect(statuses[10]).toBe(429);
   });
@@ -144,15 +283,38 @@ describe('meta and open', () => {
   it('expires pastes', async () => {
     const { id } = await createSealed({ expiry: '3h' });
     store.now = () => Date.now() + 3 * 3600 * 1000 + 1;
-    expect((await req('GET', `/api/paste/${id}/meta`)).status).toBe(404);
+    expect((await req('POST', '/api/paste/meta', { id })).status).toBe(404);
   });
 
   it('404s on bad ids and rejects bad tokens', async () => {
-    expect((await req('GET', '/api/paste/../../etc/meta')).status).toBe(404);
-    expect((await req('GET', `/api/paste/${'x'.repeat(22)}/meta`)).status).toBe(404);
+    expect((await req('POST', '/api/paste/meta', { id: '../../etc' })).status).toBe(404);
+    expect((await req('POST', '/api/paste/meta', { id: 'x'.repeat(22) })).status).toBe(404);
     const { id } = await createSealed();
-    expect((await req('POST', `/api/paste/${id}/open`, { token: 123 })).status).toBe(400);
-    expect((await req('POST', `/api/paste/${id}/open`, 'nope')).status).toBe(400);
+    expect((await req('POST', '/api/paste/open', { id, token: 123 })).status).toBe(400);
+    expect((await req('POST', '/api/paste/open', 'nope')).status).toBe(400);
+  });
+});
+
+describe('zero logs', () => {
+  it('never writes to the console, even on errors', async () => {
+    const calls: unknown[] = [];
+    const orig = { log: console.log, error: console.error, warn: console.warn, info: console.info, debug: console.debug };
+    for (const k of Object.keys(orig) as (keyof typeof orig)[]) console[k] = (...a: unknown[]) => calls.push(a);
+    try {
+      setStoreForTests({ getMeta: () => Promise.reject(new Error('boom')), hit: () => Promise.resolve(1) } as never);
+      expect((await req('POST', '/api/paste/meta', { id: 'A'.repeat(22) })).status).toBe(500);
+      setStoreForTests(store);
+      await createSealed();
+      await req('POST', '/api/admin/login', { password: 'nope' });
+    } finally {
+      Object.assign(console, orig);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('keeps paste ids out of API URLs', async () => {
+    const { id } = await createSealed();
+    expect((await req('GET', `/api/paste/${id}/meta`)).status).toBe(404);
   });
 });
 
@@ -190,23 +352,25 @@ describe('admin', () => {
     expect((await login()).status).toBe(401);
   });
 
-  it('lists metadata only and deletes pastes; requires a session', async () => {
+  it('lists metadata and storage use, deletes pastes; requires a session', async () => {
     const { id } = await createSealed({ burn: true });
     expect((await req('GET', '/api/admin/pastes')).status).toBe(401);
-    expect((await req('DELETE', `/api/admin/pastes/${id}`)).status).toBe(401);
+    expect((await req('POST', '/api/admin/delete', { id })).status).toBe(401);
 
     const cookie = (await login()).headers.get('set-cookie')!.split(';')[0]!;
     const list = await req('GET', '/api/admin/pastes', undefined, { cookie });
     expect(list.status).toBe(200);
-    const body = (await list.json()) as { count: number; pastes: Record<string, unknown>[] };
+    const body = (await list.json()) as { count: number; totalBytes: number; capacityBytes: number; pastes: Record<string, unknown>[] };
     expect(body.count).toBe(1);
+    expect(body.totalBytes).toBeGreaterThan(0);
+    expect(body.capacityBytes).toBe(250_000_000);
     expect(body.pastes[0]).toMatchObject({ id, burn: true, hasPassword: false });
-    expect(body.pastes[0]).not.toHaveProperty('ciphertext');
-    expect(body.pastes[0]).not.toHaveProperty('tokenHash');
+    expect(body.pastes[0]).not.toHaveProperty('data');
 
-    expect((await req('DELETE', `/api/admin/pastes/${id}`, undefined, { cookie, origin: 'https://evil.example' })).status).toBe(403);
-    expect((await req('DELETE', `/api/admin/pastes/${id}`, undefined, { cookie })).status).toBe(200);
-    expect((await req('GET', `/api/paste/${id}/meta`)).status).toBe(404);
+    expect((await req('POST', '/api/admin/delete', { id }, { cookie, origin: 'https://evil.example' })).status).toBe(403);
+    expect((await req('POST', '/api/admin/delete', { id }, { cookie })).status).toBe(200);
+    expect((await req('POST', '/api/paste/meta', { id })).status).toBe(404);
+    expect(await store.usedBytes()).toBe(0);
   });
 
   it('stores only a hash of the session token and invalidates it on logout and expiry', async () => {
@@ -234,5 +398,6 @@ describe('routing', () => {
     expect((await req('GET', '/api/nope')).status).toBe(404);
     expect((await req('GET', '/api/paste')).status).toBe(405);
     expect((await req('PUT', '/api/admin/login', {})).status).toBe(405);
+    expect((await req('GET', '/api/__proto__')).status).toBe(404);
   });
 });
