@@ -47,7 +47,7 @@ export type OpenResult =
 export type ReadChunkResult = { status: 'ok'; data: string } | { status: 'not_found' } | { status: 'denied' };
 
 export interface Store {
-  /** Frees space (expired first, then oldest) so `headroom` stays free after this paste, then stores it. */
+  /** Stores the paste if `headroom` stays free afterwards; otherwise 'too_big'. Never evicts other people's pastes. */
   createPaste(id: string, paste: NewPaste, policy: SpacePolicy): Promise<CreateResult>;
   putChunk(id: string, index: number, uploadTokenHash: string, data: string): Promise<ChunkUploadResult>;
   getMeta(id: string): Promise<PasteMetaRecord | null>;
@@ -107,18 +107,12 @@ export class MemoryStore implements Store {
     if (this.live(id)) return { status: 'exists' };
     const limit = policy.capacity - policy.headroom - p.storedBytes;
     if (limit < 0) return { status: 'too_big' };
-    let evicted = 0;
-    while ((await this.usedBytes()) > limit) {
-      const oldest = [...this.pastes.entries()].sort((a, b) => a[1].p.createdAt - b[1].p.createdAt)[0];
-      if (!oldest) break;
-      this.pastes.delete(oldest[0]);
-      evicted++;
-    }
+    if ((await this.usedBytes()) > limit) return { status: 'too_big' };
     const pending = p.chunks > 1;
     const chunks: (string | undefined)[] = new Array(p.chunks).fill(undefined);
     chunks[0] = p.firstChunk;
     this.pastes.set(id, { p: { ...p }, chunks, ready: !pending, until: pending ? this.now() + CHUNK_WINDOW_SECONDS * 1000 : p.expiresAt });
-    return { status: 'created', evicted };
+    return { status: 'created', evicted: 0 };
   }
 
   async putChunk(id: string, index: number, uploadTokenHash: string, data: string): Promise<ChunkUploadResult> {
@@ -128,6 +122,7 @@ export class MemoryStore implements Store {
     if (!Number.isInteger(index) || index < 1 || index >= r.p.chunks) return 'bad_chunk';
     if (data.length !== chunkLength(r.p.totalChars, index)) return 'bad_chunk';
     r.chunks[index] = data;
+    r.until = this.now() + CHUNK_WINDOW_SECONDS * 1000; // each chunk refreshes the pending window
     if (r.chunks.every((c) => c !== undefined)) {
       r.ready = true;
       r.until = r.p.expiresAt;
@@ -252,10 +247,12 @@ const RL = (k: string) => `rl:${k}`;
 
 const chunkKeys = (id: string, n: number) => Array.from({ length: Math.max(0, n - 1) }, (_, i) => CHUNK(id, i + 1));
 
-// KEYS: paste, index, created, bytes, total. ARGV: keyTtl, indexScore, createdAt, id, storedBytes, field, value, ...
+// KEYS: paste, index, created, bytes, total. ARGV: keyTtl, indexScore, createdAt, id, storedBytes, maxTotal, field, value, ...
+// Space is checked in the same step as the write, so concurrent creates can't overshoot.
 const CREATE_SCRIPT = `
 if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
-redis.call('HSET', KEYS[1], unpack(ARGV, 6))
+if tonumber(redis.call('GET', KEYS[5]) or '0') + tonumber(ARGV[5]) > tonumber(ARGV[6]) then return -1 end
+redis.call('HSET', KEYS[1], unpack(ARGV, 7))
 redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
 redis.call('ZADD', KEYS[2], tonumber(ARGV[2]), ARGV[4])
 redis.call('ZADD', KEYS[3], tonumber(ARGV[3]), ARGV[4])
@@ -264,12 +261,24 @@ redis.call('INCRBY', KEYS[5], tonumber(ARGV[5]))
 return 1
 `;
 
-// KEYS: paste, index, chunk keys 1..n-1. ARGV: index, uploadTokenHash, id.
-const FINALIZE_SCRIPT = `
+// KEYS: paste, index, chunk keys 1..n-1. ARGV: index, uploadTokenHash, id, data, window seconds, now ms.
+// Stores the chunk and finalizes in one step. Every upload refreshes the pending TTL of the paste and
+// all earlier chunks, so none can expire before the paste is marked ready.
+const UPLOAD_SCRIPT = `
 if redis.call('HGET', KEYS[1], 'st') ~= 'p' then return 0 end
 if redis.call('HGET', KEYS[1], 'ut') ~= ARGV[2] then return -1 end
-if redis.call('HSETNX', KEYS[1], 'r' .. ARGV[1], '1') == 1 then redis.call('HINCRBY', KEYS[1], 'got', 1) end
-local got = tonumber(redis.call('HGET', KEYS[1], 'got') or '0')
+local win = tonumber(ARGV[5])
+redis.call('SET', KEYS[2 + tonumber(ARGV[1])], ARGV[4], 'EX', win)
+redis.call('EXPIRE', KEYS[1], win)
+redis.call('ZADD', KEYS[2], tonumber(ARGV[6]) + win * 1000, ARGV[3])
+local got = 0
+for i = 3, #KEYS do
+  if redis.call('EXISTS', KEYS[i]) == 1 then
+    redis.call('EXPIRE', KEYS[i], win)
+    got = got + 1
+  end
+end
+redis.call('HSET', KEYS[1], 'got', got)
 local n = tonumber(redis.call('HGET', KEYS[1], 'n'))
 if got < n - 1 then return 1 end
 local ttl = tonumber(redis.call('HGET', KEYS[1], 'ttl'))
@@ -298,7 +307,9 @@ if b == '1' then
   redis.call('ZREM', KEYS[2], ARGV[2])
   redis.call('ZREM', KEYS[3], ARGV[2])
   redis.call('HDEL', KEYS[4], ARGV[2])
-  if sz > 0 then redis.call('DECRBY', KEYS[5], sz) end
+  if sz > 0 then
+    if redis.call('DECRBY', KEYS[5], sz) < 0 then redis.call('SET', KEYS[5], 0) end
+  end
   if tonumber(n) > 1 then
     redis.call('HSET', KEYS[6], 'th', th)
     redis.call('EXPIRE', KEYS[6], tonumber(ARGV[3]))
@@ -336,7 +347,9 @@ end
 redis.call('ZREM', KEYS[2], ARGV[1])
 redis.call('ZREM', KEYS[3], ARGV[1])
 redis.call('HDEL', KEYS[4], ARGV[1])
-if sz > 0 then redis.call('DECRBY', KEYS[5], sz) end
+if sz > 0 then
+  if redis.call('DECRBY', KEYS[5], sz) < 0 then redis.call('SET', KEYS[5], 0) end
+end
 return {existed, sz}
 `;
 
@@ -358,7 +371,7 @@ return #ids
 
 const HIT_SCRIPT = `
 local n = redis.call('INCRBY', KEYS[1], tonumber(ARGV[2]))
-if n == tonumber(ARGV[2]) then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end
+if n == tonumber(ARGV[2]) or redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end
 return n
 `;
 
@@ -393,32 +406,10 @@ export class RedisStore implements Store {
     return Math.max(0, Number((await this.redis.get<string>(TOTAL)) ?? 0));
   }
 
-  private async makeRoom(needed: number, policy: SpacePolicy): Promise<number | null> {
-    const limit = policy.capacity - policy.headroom - needed;
-    if (limit < 0) return null;
-    let used = await this.usedBytes();
-    let evicted = 0;
-    while (used > limit) {
-      const oldest = await this.redis.zrange<string[]>(CREATED, 0, 9);
-      if (oldest.length === 0) break;
-      for (const id of oldest) {
-        if (used <= limit) break;
-        const before = used;
-        await this.deletePaste(id);
-        used = Math.max(0, Number((await this.redis.get<string>(TOTAL)) ?? 0));
-        if (used < before) evicted++;
-        else {
-          // Accounting with no paste behind it: drop it so the loop can't stall.
-          await this.redis.zrem(CREATED, id);
-        }
-      }
-    }
-    return evicted;
-  }
-
   async createPaste(id: string, p: NewPaste, policy: SpacePolicy): Promise<CreateResult> {
-    const evicted = await this.makeRoom(p.storedBytes, policy);
-    if (evicted === null) return { status: 'too_big' };
+    const maxTotal = policy.capacity - policy.headroom;
+    if (p.storedBytes > maxTotal) return { status: 'too_big' };
+    await this.usedBytes(); // purge accounting for expired pastes first
     const pending = p.chunks > 1;
     const fields: (string | number)[] = [
       'c', p.firstChunk, 'iv', p.iv, 'th', p.tokenHash, 'b', p.burn ? '1' : '0', 'cr', p.createdAt, 'ex', p.expiresAt,
@@ -428,8 +419,9 @@ export class RedisStore implements Store {
     if (pending && p.uploadTokenHash) fields.push('ut', p.uploadTokenHash);
     const keyTtl = pending ? CHUNK_WINDOW_SECONDS : p.ttlSeconds;
     const indexScore = pending ? p.createdAt + CHUNK_WINDOW_SECONDS * 1000 : p.expiresAt;
-    const r = await this.redis.eval(CREATE_SCRIPT, [PASTE(id), INDEX, CREATED, BYTES, TOTAL], [keyTtl, indexScore, p.createdAt, id, p.storedBytes, ...fields.map(String)]);
-    return Number(r) === 1 ? { status: 'created', evicted } : { status: 'exists' };
+    const r = await this.redis.eval(CREATE_SCRIPT, [PASTE(id), INDEX, CREATED, BYTES, TOTAL], [keyTtl, indexScore, p.createdAt, id, p.storedBytes, maxTotal, ...fields.map(String)]);
+    if (Number(r) === -1) return { status: 'too_big' };
+    return Number(r) === 1 ? { status: 'created', evicted: 0 } : { status: 'exists' };
   }
 
   async putChunk(id: string, index: number, uploadTokenHash: string, data: string): Promise<ChunkUploadResult> {
@@ -439,8 +431,7 @@ export class RedisStore implements Store {
     const n = Number(h.n);
     if (!Number.isInteger(index) || index < 1 || index >= n) return 'bad_chunk';
     if (data.length !== chunkLength(Number(h.tc), index)) return 'bad_chunk';
-    await this.redis.set(CHUNK(id, index), data, { ex: CHUNK_WINDOW_SECONDS });
-    const r = Number(await this.redis.eval(FINALIZE_SCRIPT, [PASTE(id), INDEX, ...chunkKeys(id, n)], [index, uploadTokenHash, id]));
+    const r = Number(await this.redis.eval(UPLOAD_SCRIPT, [PASTE(id), INDEX, ...chunkKeys(id, n)], [index, uploadTokenHash, id, data, CHUNK_WINDOW_SECONDS, Date.now()]));
     if (r === 0) return 'not_found';
     if (r === -1) return 'denied';
     return r === 2 ? 'complete' : 'stored';

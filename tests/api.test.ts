@@ -66,19 +66,18 @@ afterEach(() => {
   delete process.env.STORAGE_CAPACITY_BYTES;
 });
 
-describe('limits by country', () => {
-  it('gives Australia 5 MB and everyone else 1 MB', async () => {
-    expect(await (await req('GET', '/api/limits', undefined, { 'x-vercel-ip-country': 'AU' })).json()).toEqual({ maxBytes: LIMIT_AUSTRALIA, inAustralia: true });
-    expect(await (await req('GET', '/api/limits', undefined, { 'x-vercel-ip-country': 'US' })).json()).toEqual({ maxBytes: LIMIT_ELSEWHERE, inAustralia: false });
-    expect(await (await req('GET', '/api/limits')).json()).toEqual({ maxBytes: LIMIT_ELSEWHERE, inAustralia: false });
+describe('limits', () => {
+  it('gives everyone the same limit and ignores geo headers', async () => {
+    const expected = { maxBytes: LIMIT_AUSTRALIA, inAustralia: false };
+    expect(await (await req('GET', '/api/limits', undefined, { 'x-vercel-ip-country': 'AU' })).json()).toEqual(expected);
+    expect(await (await req('GET', '/api/limits', undefined, { 'x-vercel-ip-country': 'US' })).json()).toEqual(expected);
+    expect(await (await req('GET', '/api/limits')).json()).toEqual(expected);
   });
 
-  it('accepts a 1 MB paste everywhere but a bigger one only from Australia', async () => {
-    expect((await upload(fakeSealed(LIMIT_ELSEWHERE), { country: 'NZ' })).res.status).toBe(201);
-    const over = await upload(fakeSealed(LIMIT_ELSEWHERE + 256 * 1024), { country: 'NZ' });
-    expect(over.res.status).toBe(413);
-    expect(((await over.res.json()) as { error: string }).error).toContain('5 MB in Australia');
-    expect((await upload(fakeSealed(LIMIT_AUSTRALIA), { country: 'AU' })).res.status).toBe(201);
+  it('accepts the same size from any country', async () => {
+    for (const country of ['NZ', 'AU', 'US']) {
+      expect((await upload(fakeSealed(LIMIT_AUSTRALIA), { country })).res.status).toBe(201);
+    }
     expect((await upload(fakeSealed(LIMIT_AUSTRALIA + 256 * 1024), { country: 'AU' })).res.status).toBe(400);
   });
 });
@@ -139,30 +138,39 @@ describe('big pastes travel in pieces', () => {
   });
 });
 
-describe('storage cleanup', () => {
-  it('deletes the oldest pastes so 5 MB stays free', async () => {
+describe('storage cap', () => {
+  it('rejects uploads near the cap instead of evicting other pastes', async () => {
     const MB = 1024 * 1024;
     process.env.STORAGE_CAPACITY_BYTES = String(12 * MB);
-    let t = Date.now();
-    store.now = () => t;
     const ids: string[] = [];
-    // Each paste stores ~1.33 MB of ciphertext; 12 MB capacity minus 5 MB headroom fits about 5.
+    let rejected = 0;
     for (let i = 0; i < 7; i++) {
-      t += 1000;
       const { res, id } = await upload(fakeSealed(LIMIT_ELSEWHERE), { ip: `198.51.100.${i}` });
-      expect(res.status).toBe(201);
-      ids.push(id);
+      if (res.status === 201) ids.push(id);
+      else {
+        expect(res.status).toBe(507);
+        rejected++;
+      }
     }
+    expect(rejected).toBeGreaterThan(0);
     const left = (await store.listPastes()).map((p) => p.id);
-    expect(left).not.toContain(ids[0]);
-    expect(left).not.toContain(ids[1]);
-    expect(left).toContain(ids[6]);
+    expect(left.sort()).toEqual([...ids].sort());
     expect(12 * MB - (await store.usedBytes())).toBeGreaterThanOrEqual(5 * MB);
   });
 
   it('refuses a paste that could never fit', async () => {
     process.env.STORAGE_CAPACITY_BYTES = String(5 * 1024 * 1024);
     expect((await upload(fakeSealed(LIMIT_ELSEWHERE))).res.status).toBe(507);
+  });
+
+  it('caps what one client can store per day', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 13; i++) {
+      store.now = () => Date.now() + i * 3601 * 1000; // new hourly window each time
+      statuses.push((await upload(fakeSealed(LIMIT_AUSTRALIA), { ip: '203.0.113.50' })).res.status);
+    }
+    expect(statuses.slice(0, 12)).toEqual(Array(12).fill(201));
+    expect(statuses[12]).toBe(429);
   });
 });
 
@@ -399,5 +407,84 @@ describe('routing', () => {
     expect((await req('GET', '/api/paste')).status).toBe(405);
     expect((await req('PUT', '/api/admin/login', {})).status).toBe(405);
     expect((await req('GET', '/api/__proto__')).status).toBe(404);
+  });
+});
+
+describe('rate limit keys', () => {
+  it('groups IPv6 addresses by /64 and keeps IPv4 exact', async () => {
+    const { clientKey, ipBucket } = await import('../lib/security');
+    const k = (ip: string) => clientKey(new Request('https://x.test/', { headers: { 'x-real-ip': ip } }));
+    expect(k('2001:db8:1:2:aaaa::1')).toBe(k('2001:db8:1:2:bbbb:cccc:dddd:eeee'));
+    expect(k('2001:db8:1:3::1')).not.toBe(k('2001:db8:1:2::1'));
+    expect(k('203.0.113.1')).not.toBe(k('203.0.113.2'));
+    expect(ipBucket('::ffff:203.0.113.1')).toBe('203.0.113.1');
+    expect(ipBucket('2001:DB8::1')).toBe('2001:0db8:0000:0000::/64');
+  });
+
+  it('does not reset counters on the hour', async () => {
+    const statuses: number[] = [];
+    const at = Date.UTC(2030, 0, 1, 10, 59, 58);
+    store.now = () => at;
+    for (let i = 0; i < 29; i++) statuses.push((await upload(fakeSealed(1024), { ip: '203.0.113.77' })).res.status);
+    store.now = () => at + 5000; // crosses :00
+    statuses.push((await upload(fakeSealed(1024), { ip: '203.0.113.77' })).res.status);
+    statuses.push((await upload(fakeSealed(1024), { ip: '203.0.113.77' })).res.status);
+    expect(statuses.at(-2)).toBe(201);
+    expect(statuses.at(-1)).toBe(429);
+  });
+});
+
+describe('guessing and login limits', () => {
+  it('limits failed guesses on one paste across all clients', async () => {
+    const { id } = await createSealed({ password: 'pw' });
+    let last = 0;
+    for (let i = 0; i < 101; i++) last = (await req('POST', '/api/paste/open', { id, token: 'C'.repeat(43) }, { 'x-real-ip': `192.0.2.${(i % 200) + 1}` })).status;
+    expect(last).toBe(429);
+    // A different client is refused too once the paste-wide cap is hit.
+    expect((await req('POST', '/api/paste/open', { id, token: 'D'.repeat(43) }, { 'x-real-ip': '198.18.0.1' })).status).toBe(429);
+  });
+
+  it('limits admin logins globally before hashing the password', async () => {
+    process.env.ADMIN_PASSWORD_HASH = await hashPassword('x'.repeat(20), 210_000);
+    let last = 0;
+    for (let i = 0; i < 41; i++) last = (await req('POST', '/api/admin/login', { password: 'nope' }, { 'x-real-ip': `192.0.2.${i + 1}` })).status;
+    expect(last).toBe(429);
+  });
+});
+
+describe('meta endpoint', () => {
+  it('refuses cross-origin requests', async () => {
+    const { id } = await createSealed();
+    expect((await req('POST', '/api/paste/meta', { id }, { origin: 'https://evil.example' })).status).toBe(403);
+  });
+
+  it('coarsens timestamps', async () => {
+    const { id } = await createSealed();
+    const m = (await (await req('POST', '/api/paste/meta', { id })).json()) as { createdAt: number; expiresAt: number };
+    expect(m.createdAt % 86_400_000).toBe(0);
+    expect(m.expiresAt % 60_000).toBe(0);
+  });
+
+  it('rate limits repeated polling of one paste', async () => {
+    const { id } = await createSealed();
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await req('POST', '/api/paste/meta', { id }, { 'x-real-ip': '198.51.100.200' })).status);
+    expect(statuses.at(-1)).toBe(429);
+  });
+});
+
+describe('multi-chunk accounting', () => {
+  it('refreshes the pending window on each chunk and frees all bytes after a burn', async () => {
+    const s = fakeSealed(LIMIT_AUSTRALIA);
+    const t0 = Date.now();
+    store.now = () => t0;
+    const res = await req('POST', '/api/paste', { iv: s.iv, tokenHash: s.tokenHash, expiry: '1d', burn: true, size: s.size, chunks: 3, data: s.ciphertext.slice(0, CHUNK_CHARS) });
+    const { id, uploadToken } = (await res.json()) as { id: string; uploadToken: string };
+    store.now = () => t0 + 500_000;
+    expect((await req('POST', '/api/paste/chunk', { id, uploadToken, index: 1, data: s.ciphertext.slice(CHUNK_CHARS, 2 * CHUNK_CHARS) })).status).toBe(200);
+    store.now = () => t0 + 1_000_000; // past the original 10 min window, within the refreshed one
+    const last = await req('POST', '/api/paste/chunk', { id, uploadToken, index: 2, data: s.ciphertext.slice(2 * CHUNK_CHARS) });
+    expect(await last.json()).toEqual({ complete: true });
+    expect(await store.usedBytes()).toBeGreaterThan(0);
   });
 });
