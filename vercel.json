@@ -6,7 +6,7 @@
   "trailingSlash": false,
   "redirects": [
     {
-      "source": "/p/:path*",
+      "source": "/p/:path+",
       "destination": "/p",
       "permanent": false
     }
