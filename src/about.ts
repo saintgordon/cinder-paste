@@ -33,13 +33,13 @@ Cinder uses only symmetric encryption. There is no public-key step for a quantum
 | Whether it has a password | Who wrote it or who reads it |
 | A rough size bucket (1 KB, 2 KB, 4 KB…) | |
 
-Requests are rate limited using a keyed hash of the IP address that is discarded within minutes. There are no accounts, cookies, analytics or third-party requests.
+Requests are rate limited using a keyed hash of the IP address that expires on a short timer. Our hosting providers (Vercel, Upstash in US-East) may keep their own infrastructure logs, including IP addresses. There are no accounts, cookies, analytics or third-party requests.
 
 ## Limits worth knowing
 
 - Every paste expires: after 3 hours at the shortest and 6 months at the longest.
 - Pastes can be up to 5 MB in Australia and 1 MB elsewhere. When storage gets within 5 MB of full, the oldest pastes are deleted early.
-- Zero logs: Cinder writes no logs and stores no IP addresses. Rate limits use an hourly-rotating keyed hash that expires within the hour.
+- No app logs: Cinder's code writes no logs and stores no raw IP addresses. Our hosting providers may still log requests. For high-risk use, add Tor or a VPN.
 - Anyone who has the full link can read a paste without a password, so share links carefully.
 - Like every encrypted web app, Cinder relies on the page code it serves. The code is open source so anyone can check it.
 `;

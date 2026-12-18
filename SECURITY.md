@@ -25,7 +25,7 @@ Per paste: ciphertext, IV, the token hash, creation and expiry times, the burn f
 
 It never receives the plaintext, the content type or language (those are inside the ciphertext), the key, the password or the access token preimage. The URL fragment that holds the key is never sent in requests or `Referer` headers, and pages also set `Referrer-Policy: no-referrer`.
 
-Rate limiting keys requests by an HMAC of the client IP under a server secret (`RATE_LIMIT_SECRET`); those counters expire within 15 minutes. Raw IPs are not stored. There are no analytics, no visitor cookies and no third-party requests.
+Rate limiting keys requests by an HMAC of the client IP under a server secret (`RATE_LIMIT_SECRET`); those counters expire on their own short timers. The application code writes no logs and stores no raw IPs. There are no analytics, no visitor cookies and no third-party requests.
 
 ## Protections
 
@@ -47,9 +47,16 @@ Rate limiting keys requests by an HMAC of the client IP under a server secret (`
 
 - **Trust in the served code.** As with every browser-based end-to-end encrypted app, a compromised server or deployment could serve modified JavaScript that leaks keys. Mitigations: the code is open source, the CSP stops injected third-party scripts, and assets have content-hashed names. For the highest-risk material, review the deployed bundle against this repository.
 - **Link sharing.** Anyone who has the full link to a paste without a password can read it. Share links over a channel you trust, and use a password for anything sensitive.
-- **Metadata.** The hosting provider and storage provider see request timing and IP addresses at the network level.
+- **Metadata and platform logs.** The application writes no logs, but the platforms it runs on do keep their own. Vercel logs function invocations, request paths and client IPs for a short period, and its firewall may log too. Upstash stores the data in US-East (`iad1`). Cinder cannot switch these logs off. If you are at high risk, use Tor or a VPN and do not rely on \"no logs\" as a guarantee.
+- **Page loads.** Opening the home page calls `/api/limits`, so a visit is visible to the platform even if no paste is read.
 - **Admin.** The admin can delete pastes and see their metadata but can't read them.
 
 ## Reporting a vulnerability
 
-Please open a private security advisory on the GitHub repository instead of a public issue.
+Please do not open a public issue. Use the repository's private vulnerability reporting (Security tab, \"Report a vulnerability\") once it is enabled. Until then, email: TODO(owner): add a security contact address.
+
+## Deployment checklist (Vercel)
+
+- Scope `KV_REST_API_URL`, `KV_REST_API_TOKEN`, `ADMIN_PASSWORD_HASH` and `RATE_LIMIT_SECRET` to the **Production** environment only. Never to Preview or Development. Preview builds of branches and Dependabot PRs would otherwise see live secrets.
+- Set the project Node.js version to 24.x to match `package.json` and CI.
+- Require the CI checks on `main` (branch protection) so auto-merge cannot skip them.
