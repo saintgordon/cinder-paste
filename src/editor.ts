@@ -8,9 +8,14 @@ export interface Editor {
   focus(): void;
 }
 
-/** A textarea with a line-number gutter. Tab indents; Esc then Tab leaves the editor. */
+/**
+ * A textarea with a line-number gutter. Numbers follow logical lines; when
+ * soft wrap is on, a hidden mirror measures each line's wrapped height so the
+ * numbers stay aligned. Tab indents; Esc then Tab leaves the editor.
+ */
 export function createEditor(opts: { label: string; placeholder: string; onInput: () => void; onSubmit: () => void }): Editor {
   const gutter = h('div', { class: 'gutter', 'aria-hidden': 'true' });
+  const mirror = h('div', { class: 'editor-mirror', 'aria-hidden': 'true' });
   const hint = h('p', { class: 'sr-only', id: 'editor-hint' }, 'Tab inserts spaces. Press Escape, then Tab, to move to the next control. Press Control or Command plus Enter to create the paste.');
   const textarea = h('textarea', {
     class: 'editor-input',
@@ -22,17 +27,48 @@ export function createEditor(opts: { label: string; placeholder: string; onInput
     placeholder: opts.placeholder,
     wrap: 'off',
   });
-  const root = h('div', { class: 'editor' }, gutter, textarea, hint);
+  const root = h('div', { class: 'editor' }, gutter, textarea, mirror, hint);
 
-  let lastCount = 0;
-  const renderGutter = () => {
-    const count = textarea.value.split('\n').length;
-    if (count === lastCount) return;
-    lastCount = count;
-    const nums: string[] = [];
-    for (let i = 1; i <= count; i++) nums.push(String(i));
-    gutter.textContent = nums.join('\n');
-    root.style.setProperty('--gutter-digits', String(Math.max(2, String(count).length)));
+  let wrap = false;
+  let rows: HTMLElement[] = [];
+  let current = -1;
+
+  function syncRows() {
+    const lines = textarea.value.split('\n');
+    while (rows.length < lines.length) {
+      const r = h('div', { class: 'gutter-row' }, String(rows.length + 1));
+      rows.push(r);
+      gutter.append(r);
+    }
+    while (rows.length > lines.length) rows.pop()!.remove();
+    root.style.setProperty('--gutter-digits', String(Math.max(2, String(lines.length).length)));
+
+    if (wrap) {
+      // Mirror the textarea's content box, one block per logical line, and copy each height.
+      mirror.style.width = `${textarea.clientWidth}px`;
+      mirror.replaceChildren(...lines.map((l) => h('div', {}, l || '​')));
+      const blocks = mirror.children;
+      for (let i = 0; i < rows.length; i++) rows[i]!.style.height = `${(blocks[i] as HTMLElement).offsetHeight}px`;
+      mirror.replaceChildren();
+    } else {
+      for (const r of rows) r.style.height = '';
+    }
+    gutter.scrollTop = textarea.scrollTop;
+    markCurrent();
+  }
+
+  function markCurrent() {
+    const line = textarea.value.slice(0, textarea.selectionStart).split('\n').length - 1;
+    if (line === current) return;
+    rows[current]?.classList.remove('is-current');
+    rows[line]?.classList.add('is-current');
+    current = line;
+  }
+
+  let frame = 0;
+  const schedule = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(syncRows);
   };
 
   let escaped = false;
@@ -59,20 +95,30 @@ export function createEditor(opts: { label: string; placeholder: string; onInput
     escaped = false;
   });
   textarea.addEventListener('input', () => {
-    renderGutter();
+    schedule();
     opts.onInput();
+  });
+  for (const ev of ['keyup', 'click', 'focus'] as const) textarea.addEventListener(ev, markCurrent);
+  textarea.addEventListener('blur', () => {
+    rows[current]?.classList.remove('is-current');
+    current = -1;
   });
   textarea.addEventListener('scroll', () => {
     gutter.scrollTop = textarea.scrollTop;
   });
-  renderGutter();
+  new ResizeObserver(() => wrap && schedule()).observe(textarea);
+  syncRows();
+  rows[0]?.classList.remove('is-current');
+  current = -1;
 
   return {
     root,
     textarea,
-    setWrap(wrap) {
-      textarea.setAttribute('wrap', wrap ? 'soft' : 'off');
-      root.classList.toggle('is-wrapped', wrap);
+    setWrap(on) {
+      wrap = on;
+      textarea.setAttribute('wrap', on ? 'soft' : 'off');
+      root.classList.toggle('is-wrapped', on);
+      schedule();
     },
     value: () => textarea.value,
     focus: () => textarea.focus(),

@@ -176,20 +176,16 @@ a:hover {
   display: inline-flex;
   align-items: center;
   min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r);
-  color: var(--text);
+  padding: 0 4px;
+  color: var(--muted);
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
-  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+  transition: color 150ms var(--ease);
 }
-.site-header nav a:hover {
-  background: var(--raised);
-}
+.site-header nav a:hover,
 .site-header nav a[aria-current='page'] {
-  border-color: var(--accent);
+  color: var(--text);
 }
 
 main {
@@ -329,9 +325,9 @@ main {
   color: var(--text);
 }
 .segment[aria-checked='true'] {
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.5), inset 0 0 0 1px var(--line-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgb(141 184 255 / 0.35);
 }
 
 .select-wrap,
@@ -502,7 +498,7 @@ main {
   border-color: var(--line-strong);
 }
 .gutter {
-  padding: 12px 10px 12px 0;
+  padding: 12px 10px 24px 0;
   overflow: hidden;
   text-align: right;
   white-space: pre;
@@ -532,25 +528,42 @@ main {
 .editor-input::placeholder {
   color: var(--faint);
 }
-.editor.is-wrapped {
-  grid-template-columns: 0 1fr;
+.editor {
+  position: relative;
 }
-.editor.is-wrapped .gutter {
-  visibility: hidden;
-  border: 0;
-  padding: 0;
+.gutter-row {
+  padding-right: 2px;
 }
-.editor.is-wrapped .editor-input {
+.gutter-row.is-current {
+  color: var(--text);
+}
+.editor.is-wrapped .editor-input,
+.editor-mirror {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  word-break: normal;
   font: 15px/1.65 var(--mono);
-  padding: 16px 20px;
+  padding: 12px 16px;
+  tab-size: 2;
+}
+.editor.is-wrapped .gutter {
+  font: 15px/1.65 var(--mono);
+}
+.editor-mirror {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  visibility: hidden;
+  pointer-events: none;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .preview {
   height: clamp(320px, calc(100dvh - 380px), 900px);
   overflow: auto;
-  padding: 24px 28px;
+  padding: 24px 28px 48px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -905,12 +918,17 @@ main {
   list-style: none;
   margin-left: -1.4em;
 }
+.task-line {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+}
 .task-box {
   display: inline-block;
   width: 15px;
   height: 15px;
-  margin-right: 8px;
-  vertical-align: -2px;
+  align-self: start;
+  margin-top: 0.38em;
   border: 1.5px solid var(--line-strong);
   border-radius: 4px;
 }
@@ -951,6 +969,9 @@ main {
   border-radius: var(--r);
   font: 14px/1.6 var(--mono);
   tab-size: 4;
+}
+.markdown pre[data-lang] {
+  padding-top: 34px;
 }
 .markdown pre[data-lang]::after {
   content: attr(data-lang);
@@ -1001,6 +1022,15 @@ main {
 .markdown .footnote-backref {
   text-decoration: none;
 }
+.markdown .footnote-backref {
+  display: inline-flex;
+  vertical-align: -3px;
+  margin-left: 4px;
+}
+.markdown .footnote-backref .icon {
+  width: 15px;
+  height: 15px;
+}
 .blocked-image {
   display: inline-block;
   padding: 4px 10px;
@@ -1011,6 +1041,9 @@ main {
 }
 .about {
   padding: 32px clamp(20px, 4vw, 48px) 40px;
+}
+.about > * {
+  max-width: 72ch;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1192,6 +1225,50 @@ main {
   .admin-head {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .admin-table thead,
+  .admin-table .col-wide {
+    display: none;
+  }
+  .admin-table table,
+  .admin-table tbody {
+    display: block;
+  }
+  .admin-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: 'id action' 'meta action';
+    align-items: center;
+    gap: 4px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .admin-table tr:last-child {
+    border-bottom: 0;
+  }
+  .admin-table td {
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+  .admin-table td.mono {
+    grid-area: id;
+    overflow-wrap: anywhere;
+  }
+  .admin-table td.meta {
+    display: block;
+    grid-area: meta;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .admin-table td.row-end {
+    grid-area: action;
+    width: auto;
+  }
+}
+@media (min-width: 721px) {
+  .admin-table td.meta {
+    display: none;
   }
 }
 

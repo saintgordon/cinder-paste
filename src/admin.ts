@@ -130,14 +130,16 @@ async function dashboard(main: HTMLElement) {
       void remove(p.id);
     });
     const protection = [p.hasPassword ? 'Password' : 'Link key', p.burn ? 'Burn' : null].filter(Boolean).join(' · ');
+    const expires = `in ${formatRelative(p.expiresAt - Date.now())}`;
     return h(
       'tr',
       {},
       h('td', { class: 'mono' }, p.id),
-      h('td', {}, formatDate(p.createdAt)),
-      h('td', { title: formatDate(p.expiresAt) }, `in ${formatRelative(p.expiresAt - Date.now())}`),
-      h('td', { class: 'num' }, formatBytes(p.size)),
-      h('td', {}, protection),
+      h('td', { class: 'col-wide' }, formatDate(p.createdAt)),
+      h('td', { class: 'col-wide', title: formatDate(p.expiresAt) }, expires),
+      h('td', { class: 'col-wide num' }, formatBytes(p.size)),
+      h('td', { class: 'col-wide' }, protection),
+      h('td', { class: 'meta' }, `Expires ${expires} · ${formatBytes(p.size)} · ${protection}`),
       h('td', { class: 'row-end' }, del),
     );
   }

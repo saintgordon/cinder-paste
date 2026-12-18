@@ -19,5 +19,7 @@ export const icons = {
   out: i('M14.5 4.5h5v15h-5', 'M10 8l-4 4 4 4', 'M6 12h10'),
   alert: i('M12 3.5l9.5 16.5h-19z', 'M12 10v4.5', 'M12 17.5h.01'),
   chevron: i('M6.5 9.5l5.5 5.5 5.5-5.5'),
+  // Return arrow: back to the footnote reference.
+  back: i('M9.5 5.5 5 10l4.5 4.5', 'M5 10h9.5a4.5 4.5 0 0 1 0 9H12'),
   shield: i('M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z'),
 };

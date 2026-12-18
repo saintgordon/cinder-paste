@@ -12,7 +12,8 @@ import footnote from 'markdown-it-footnote';
 import DOMPurify from 'dompurify';
 import type { HighlighterCore, ThemedToken } from 'shiki/core';
 import { bundledLanguagesInfo } from 'shiki/langs';
-import { h } from './dom';
+import { h, svg } from './dom';
+import { icons } from './icons';
 
 /* ------------------------------- Languages -------------------------------- */
 
@@ -145,8 +146,18 @@ function postProcess(root: DocumentFragment) {
     if (!m) continue;
     first.textContent = (first.textContent ?? '').slice(m[0].length);
     const box = h('span', { class: `task-box${m[1] === ' ' ? '' : ' is-done'}`, role: 'img', 'aria-label': m[1] === ' ' ? 'Not done' : 'Done' });
-    first.parentNode!.insertBefore(box, first);
+    const parent = first.parentNode as HTMLElement;
+    const text = h('span', { class: 'task-text' });
+    while (first.nextSibling) text.append(first.nextSibling);
+    text.prepend(first);
+    parent.append(box, text);
+    parent.classList.add('task-line');
     li.classList.add('task');
+  }
+  // Footnote back-links: an authored icon instead of the default glyph.
+  for (const a of Array.from(root.querySelectorAll<HTMLAnchorElement>('a.footnote-backref'))) {
+    a.replaceChildren(svg(icons.back));
+    a.setAttribute('aria-label', 'Back to reference');
   }
   // Wrap tables so wide ones scroll instead of breaking the layout.
   for (const table of Array.from(root.querySelectorAll('table'))) {
