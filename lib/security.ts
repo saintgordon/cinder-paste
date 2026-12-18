@@ -48,23 +48,38 @@ function rlSecret() {
 }
 
 /**
- * An opaque, short-lived rate-limit key for the caller. The IP is read from
- * the request in memory only and never stored or logged: it goes through an
- * HMAC whose key rotates every hour, so a key from one hour can't be linked
- * to the next, or reversed to an IP without the server secret. Counters that
- * use it expire within the hour.
+ * Collapse an IP to the unit an attacker controls: the address for IPv4, the
+ * /64 prefix for IPv6 (one subscriber usually owns a whole /64).
  */
-export function clientKey(req: Request, now = Date.now()): string {
-  const fwd = req.headers.get('x-forwarded-for') ?? '';
-  const ip = (req.headers.get('x-real-ip') ?? fwd.split(',')[0] ?? '').trim() || 'unknown';
-  const hourKey = createHmac('sha256', rlSecret()).update(`hour:${Math.floor(now / 3_600_000)}`).digest();
-  return createHmac('sha256', hourKey).update(ip).digest('base64url').slice(0, 22);
+export function ipBucket(raw: string): string {
+  let ip = raw.trim().replace(/%.*$/, '');
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  if (mapped) ip = mapped[1]!;
+  if (!ip.includes(':')) return ip || 'unknown';
+  let groups: string[];
+  const dbl = ip.indexOf('::');
+  if (dbl >= 0) {
+    const head = ip.slice(0, dbl).split(':').filter(Boolean);
+    const tail = ip.slice(dbl + 2).split(':').filter(Boolean);
+    groups = [...head, ...Array<string>(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail];
+  } else {
+    groups = ip.split(':');
+  }
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/i.test(g))) return ip;
+  return groups.slice(0, 4).map((g) => g.padStart(4, '0').toLowerCase()).join(':') + '::/64';
 }
 
-/** The caller's country from Vercel's edge (never stored). Only Vercel's own header is trusted in production. */
-export function clientCountry(req: Request): string | null {
-  const c = req.headers.get('x-vercel-ip-country');
-  return c && /^[A-Za-z]{2}$/.test(c) ? c.toUpperCase() : null;
+/**
+ * An opaque rate-limit key for the caller. The IP (IPv6 reduced to its /64)
+ * is read in memory only and never stored or logged: it goes through an HMAC
+ * with a server secret, so the key can't be reversed to an IP. The key is
+ * stable (an hourly rotation would reset every counter at :00); each counter
+ * instead carries its own TTL and disappears when its window ends.
+ */
+export function clientKey(req: Request): string {
+  const fwd = req.headers.get('x-forwarded-for') ?? '';
+  const ip = (req.headers.get('x-real-ip') ?? fwd.split(',')[0] ?? '').trim() || 'unknown';
+  return createHmac('sha256', rlSecret()).update(ipBucket(ip)).digest('base64url').slice(0, 22);
 }
 
 /* --------------------------------- Cookies -------------------------------- */

@@ -15,7 +15,7 @@ import {
   UPLOAD_BUDGET_WINDOW,
   ciphertextChars,
   expirySeconds,
-  limitForCountry,
+  MAX_PADDED_BYTES,
   validateCreate,
   type AdminListResponse,
   type CreatePasteResponse,
@@ -28,7 +28,6 @@ import { getStore, type Store } from './store.js';
 import {
   DUMMY_HASH,
   SESSION_TTL,
-  clientCountry,
   clientKey,
   randomId,
   readCookie,
@@ -40,6 +39,17 @@ import {
 } from './security.js';
 
 const MAX_BODY_BYTES = CHUNK_CHARS + 8192;
+/** Per-client byte quota per rolling day, so one actor can't fill the store cheaply. */
+const DAY_BUDGET_BYTES = 60 * 1024 * 1024;
+const DAY_BUDGET_WINDOW = 86400;
+/** Failed-guess caps: per paste id across all callers, and global/per-client login attempts. */
+const GLOBAL_GUESS_LIMIT = 100;
+const GLOBAL_GUESS_WINDOW = 3600;
+const LOGIN_GLOBAL_LIMIT = 40;
+const LOGIN_WINDOW = 900;
+/** Timestamps in /api/paste/meta are coarsened so they can't act as a precise fingerprint. */
+const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
 const GONE = 'This paste does not exist, has expired, or was already read.';
 
 const BASE_HEADERS = {
@@ -88,8 +98,9 @@ function pasteId(body: Record<string, unknown>): string | null {
 /* --------------------------------- Pastes --------------------------------- */
 
 export async function limits(req: Request): Promise<Response> {
-  const country = clientCountry(req);
-  const body: LimitsResponse = { maxBytes: limitForCountry(country), inAustralia: country === 'AU' };
+  // Same ceiling for everyone: no geo header is read, so limits can't reveal where an author is.
+  void req;
+  const body: LimitsResponse = { maxBytes: MAX_PADDED_BYTES };
   return json(200, body);
 }
 
@@ -102,13 +113,15 @@ export async function createPaste(req: Request): Promise<Response> {
 
   const body = await readJson(req);
   if (!body.ok) return body.res;
-  const v = validateCreate(body.value, limitForCountry(clientCountry(req)));
+  const v = validateCreate(body.value, MAX_PADDED_BYTES);
   if (!v.ok) return err(v.status ?? 400, v.error);
 
   const totalChars = ciphertextChars(v.value.size);
   const storedBytes = totalChars + PASTE_OVERHEAD_BYTES;
   const spent = await store.hit(`budget:${who}`, UPLOAD_BUDGET_WINDOW, v.value.size);
   if (spent > UPLOAD_BUDGET_BYTES) return err(429, 'Upload limit reached for now. Try again in an hour.', { 'retry-after': String(UPLOAD_BUDGET_WINDOW) });
+  const spentToday = await store.hit(`budget-day:${who}`, DAY_BUDGET_WINDOW, v.value.size);
+  if (spentToday > DAY_BUDGET_BYTES) return err(429, 'Daily upload limit reached. Try again tomorrow.', { 'retry-after': String(DAY_BUDGET_WINDOW) });
 
   const ttl = expirySeconds(v.value.expiry)!;
   const now = Date.now();
@@ -166,16 +179,25 @@ export async function uploadChunk(req: Request): Promise<Response> {
 }
 
 export async function pasteMeta(req: Request): Promise<Response> {
+  if (!sameOrigin(req)) return err(403, 'Cross-origin request refused.');
   const store = getStore();
-  const rl = await limited(store, `meta:${clientKey(req)}`, 120, 60);
+  // Tight limits: meta is a read-state oracle (a burn paste that has been read answers 404).
+  const rl = await limited(store, `meta:${clientKey(req)}`, 30, 60);
   if (rl) return rl;
   const body = await readJson(req);
   if (!body.ok) return body.res;
   const id = pasteId(body.value);
   if (!id) return err(404, GONE);
+  const rlId = await limited(store, `metaid:${clientKey(req)}:${id}`, 10, 60);
+  if (rlId) return rlId;
   const m = await store.getMeta(id);
   if (!m) return err(404, GONE);
-  const out: PasteMeta = { hasPassword: !!m.salt, burn: m.burn, createdAt: m.createdAt, expiresAt: m.expiresAt };
+  const out: PasteMeta = {
+    hasPassword: !!m.salt,
+    burn: m.burn,
+    createdAt: Math.floor(m.createdAt / DAY_MS) * DAY_MS,
+    expiresAt: Math.ceil(m.expiresAt / MINUTE_MS) * MINUTE_MS,
+  };
   if (m.salt) {
     out.salt = m.salt;
     out.iterations = m.iterations;
@@ -188,6 +210,7 @@ async function guessGuard(store: Store, req: Request, id: string) {
   const rl = await limited(store, `open:${who}`, 120, 600);
   if (rl) return { res: rl, failKey: '' };
   const failKey = `fail:${who}:${id}`;
+  if ((await store.peek(`failid:${id}`)) >= GLOBAL_GUESS_LIMIT) return { res: err(429, 'Too many wrong attempts. Try again later.', { 'retry-after': String(GLOBAL_GUESS_WINDOW) }), failKey };
   if ((await store.peek(failKey)) >= 10) return { res: err(429, 'Too many wrong attempts. Try again later.', { 'retry-after': '900' }), failKey };
   return { res: null, failKey };
 }
@@ -208,6 +231,7 @@ export async function openPaste(req: Request): Promise<Response> {
   if (r.status === 'not_found') return err(404, GONE);
   if (r.status === 'denied') {
     await store.hit(failKey, 900);
+    await store.hit(`failid:${id}`, GLOBAL_GUESS_WINDOW);
     return err(403, 'Wrong password or key.');
   }
   return json(200, { iv: r.iv, data: r.data, chunks: r.chunks, burned: r.burned } satisfies OpenPasteResponse);
@@ -229,6 +253,7 @@ export async function readChunk(req: Request): Promise<Response> {
   if (r.status === 'not_found') return err(404, GONE);
   if (r.status === 'denied') {
     await store.hit(failKey, 900);
+    await store.hit(`failid:${id}`, GLOBAL_GUESS_WINDOW);
     return err(403, 'Wrong password or key.');
   }
   return json(200, { data: r.data } satisfies ReadChunkResponse);
@@ -245,7 +270,10 @@ async function isAdmin(req: Request, store: Store): Promise<boolean> {
 export async function adminLogin(req: Request): Promise<Response> {
   if (!sameOrigin(req)) return err(403, 'Cross-origin request refused.');
   const store = getStore();
-  const rl = await limited(store, `login:${clientKey(req)}`, 5, 900);
+  // Cheap counter checks first; PBKDF2 only runs for callers that pass both.
+  const rlGlobal = await limited(store, 'login:global', LOGIN_GLOBAL_LIMIT, LOGIN_WINDOW);
+  if (rlGlobal) return rlGlobal;
+  const rl = await limited(store, `login:${clientKey(req)}`, 5, LOGIN_WINDOW);
   if (rl) return rl;
 
   const body = await readJson(req);

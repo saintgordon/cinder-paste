@@ -19,7 +19,7 @@ describe('RedisStore with an array-returning client', () => {
       evalScripts.push(script);
       if (script.includes("redis.call('EXISTS', KEYS[1]) == 1 then return 0")) {
         const fields: Record<string, string> = {};
-        const rest = args.slice(5).map(String);
+        const rest = args.slice(6).map(String);
         for (let i = 0; i < rest.length; i += 2) fields[rest[i]!] = rest[i + 1]!;
         hash.set(keys[0]!, fields);
         return 1;

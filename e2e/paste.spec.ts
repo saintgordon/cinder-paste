@@ -83,13 +83,13 @@ test('burn after reading: one view, then gone', async ({ page, context }) => {
 });
 
 test('password paste: wrong password does not burn it, right one opens it', async ({ page }) => {
-  const link = await create(page, { text: SECRET, burn: true, password: 'blue-otter-42', kind: 'Text' });
-  expect(new URL(link).hash).toMatch(/^#[A-Za-z0-9_-]{22}$/);
+  const link = await create(page, { text: SECRET, burn: true, password: 'blue-otter-42-paper', kind: 'Text' });
+  expect(new URL(link).hash).toMatch(/^#[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/);
   await page.goto(link);
   await page.getByLabel('Password', { exact: true }).fill('wrong-password');
   await page.getByRole('button', { name: 'Unlock and delete' }).click();
   await expect(page.getByRole('alert')).toContainText('Wrong password');
-  await page.getByLabel('Password', { exact: true }).fill('blue-otter-42');
+  await page.getByLabel('Password', { exact: true }).fill('blue-otter-42-paper');
   await page.getByRole('button', { name: 'Unlock and delete' }).click();
   await expect(page.locator('pre.plain')).toHaveText(SECRET);
 });
@@ -165,21 +165,22 @@ test('works on a phone @mobile', async ({ page }) => {
   expect(overflow).toBe(false);
 });
 
-test.describe('in Australia', () => {
-  test.use({ extraHTTPHeaders: { 'x-vercel-ip-country': 'AU' } });
-
-  test('a 2 MB paste is accepted and opens intact', async ({ page }) => {
-    const big = 'x'.repeat(2 * 1024 * 1024); // 2 MB
-    const link = await create(page, { text: big, kind: 'Text' });
-    await page.goto(link);
-    await expect(page.locator('pre.plain')).toBeVisible({ timeout: 30_000 });
-    expect(await page.locator('pre.plain').evaluate((el) => el.textContent!.length)).toBe(big.length);
-  });
+test('a 2 MB paste is accepted and opens intact', async ({ page }) => {
+  const big = 'x'.repeat(2 * 1024 * 1024);
+  const link = await create(page, { text: big, kind: 'Text' });
+  await page.goto(link);
+  await expect(page.locator('pre.plain')).toBeVisible({ timeout: 30_000 });
+  expect(await page.locator('pre.plain').evaluate((el) => el.textContent!.length)).toBe(big.length);
 });
 
-test('outside Australia a 2 MB paste is refused with a clear message', async ({ page }) => {
-  await page.goto('/');
-  await page.getByLabel('Paste content').fill('x'.repeat(2 * 1024 * 1024));
-  await page.getByRole('button', { name: 'Create paste' }).click();
-  await expect(page.getByRole('alert')).toContainText('The limit is 1 MB (5 MB in Australia)');
+test('in-page anchors do not reload or destroy a burn paste', async ({ page }) => {
+  const link = await create(page, { kind: 'Markdown', text: 'Note[^1]\n\n[^1]: the footnote', burn: true });
+  await page.goto(link);
+  await page.getByRole('button', { name: 'Open and delete' }).click();
+  await expect(page.locator('article.markdown')).toContainText('the footnote');
+  await page.locator('.footnote-ref a').first().click();
+  await page.locator('a.footnote-backref').first().click();
+  await page.getByRole('link', { name: 'Skip to content' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('article.markdown')).toContainText('the footnote');
 });

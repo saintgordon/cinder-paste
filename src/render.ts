@@ -14,6 +14,7 @@ import type { HighlighterCore, ThemedToken } from 'shiki/core';
 import { bundledLanguagesInfo } from 'shiki/langs';
 import { h, svg } from './dom';
 import { icons } from './icons';
+import { deceptiveLinkHost, isDataImage } from './links';
 
 /* ------------------------------- Languages -------------------------------- */
 
@@ -97,11 +98,13 @@ let hooked = false;
 function purifier() {
   if (!hooked) {
     DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+      // data: images can be huge base64 bombs: never keep them.
+      if (node.tagName === 'IMG' && isDataImage(node.getAttribute('src') ?? '')) node.removeAttribute('src');
       if (node.tagName === 'A') {
         const href = node.getAttribute('href') ?? '';
         if (/^https?:/i.test(href)) {
           node.setAttribute('target', '_blank');
-          node.setAttribute('rel', 'noopener noreferrer nofollow ugc');
+          node.setAttribute('rel', 'noopener noreferrer nofollow');
         } else if (!href.startsWith('#')) {
           node.removeAttribute('href');
         }
@@ -132,11 +135,15 @@ function postProcess(root: DocumentFragment) {
   // Remote images would leak the reader's IP to a third party (and the CSP blocks them anyway): show a link instead.
   for (const img of Array.from(root.querySelectorAll('img'))) {
     const src = img.getAttribute('src') ?? '';
-    if (/^data:image\/(png|gif|jpeg|webp);base64,/i.test(src)) continue;
     const alt = img.getAttribute('alt') || 'image';
-    const note = h('span', { class: 'blocked-image' }, `Image not loaded: ${alt}`);
-    if (/^https?:/i.test(src)) note.append(' (', h('a', { href: src, target: '_blank', rel: 'noopener noreferrer nofollow ugc' }, 'open'), ')');
+    const note = h('span', { class: 'blocked-image' }, isDataImage(src) ? `Embedded image not loaded: ${alt}` : `Image not loaded: ${alt}`);
+    if (/^https?:/i.test(src)) note.append(' (', h('a', { href: src, target: '_blank', rel: 'noopener noreferrer nofollow' }, 'open'), ')');
     img.replaceWith(note);
+  }
+  // Links whose text poses as a different site: show where they really go.
+  for (const a of Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href]'))) {
+    const real = deceptiveLinkHost(a.textContent ?? '', a.getAttribute('href') ?? '');
+    if (real) a.after(' ', h('span', { class: 'link-badge', title: 'The link text shows a different site than where it goes' }, `(→ ${real})`));
   }
   // GitHub-style task lists.
   for (const li of Array.from(root.querySelectorAll('li'))) {
