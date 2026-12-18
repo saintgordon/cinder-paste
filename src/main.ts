@@ -16,6 +16,8 @@ if (path === '/') {
 } else if (paste) {
   document.title = 'Cinder · Shared paste';
   void renderViewer(main, paste[1]!);
+  // A different key pasted into the same tab only changes the hash: start over.
+  window.addEventListener('hashchange', () => location.reload());
 } else if (path === '/admin') {
   document.title = 'Cinder · Admin';
   void renderAdmin(main);
