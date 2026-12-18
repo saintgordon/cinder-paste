@@ -273,7 +273,7 @@ describe('meta and open', () => {
   });
 
   it('exposes salt and iterations only for password pastes', async () => {
-    const { id } = await createSealed({ password: 'pw' });
+    const { id } = await createSealed({ password: 'test-password-1234' });
     const m = (await (await req('POST', '/api/paste/meta', { id })).json()) as Record<string, unknown>;
     expect(m.hasPassword).toBe(true);
     expect(m.salt).toMatch(/^[A-Za-z0-9_-]{22}$/);
@@ -283,7 +283,7 @@ describe('meta and open', () => {
   });
 
   it('rate limits guessing on one paste', async () => {
-    const { id } = await createSealed({ password: 'pw' });
+    const { id } = await createSealed({ password: 'test-password-1234' });
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) statuses.push((await req('POST', '/api/paste/open', { id, token: 'C'.repeat(43) })).status);
     expect(statuses.slice(0, 10).every((s) => s === 403)).toBe(true);
@@ -438,7 +438,7 @@ describe('rate limit keys', () => {
 
 describe('guessing and login limits', () => {
   it('limits failed guesses on one paste across all clients', async () => {
-    const { id } = await createSealed({ password: 'pw' });
+    const { id } = await createSealed({ password: 'test-password-1234' });
     let last = 0;
     for (let i = 0; i < 101; i++) last = (await req('POST', '/api/paste/open', { id, token: 'C'.repeat(43) }, { 'x-real-ip': `192.0.2.${(i % 200) + 1}` })).status;
     expect(last).toBe(429);
