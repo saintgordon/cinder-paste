@@ -158,6 +158,26 @@ function postProcess(root: DocumentFragment) {
   for (const a of Array.from(root.querySelectorAll<HTMLAnchorElement>('a.footnote-backref'))) {
     a.replaceChildren(svg(icons.back));
     a.setAttribute('aria-label', 'Back to reference');
+    // Keep the icon on the same line as the footnote's last word.
+    let prev = a.previousSibling;
+    if (prev?.nodeType === Node.TEXT_NODE && !(prev.textContent ?? '').trim()) {
+      const gap = prev;
+      prev = prev.previousSibling;
+      gap.remove();
+    }
+    const glue = h('span', { class: 'nowrap' });
+    if (prev?.nodeType === Node.TEXT_NODE) {
+      const t = prev.textContent ?? '';
+      const m = /(\S+)(\s*)$/.exec(t);
+      if (m) {
+        prev.textContent = t.slice(0, t.length - m[0].length);
+        glue.append(m[1]! + '\u00a0');
+      }
+    } else if (prev) {
+      glue.append(prev);
+    }
+    a.replaceWith(glue);
+    glue.append(a);
   }
   // Wrap tables so wide ones scroll instead of breaking the layout.
   for (const table of Array.from(root.querySelectorAll('table'))) {

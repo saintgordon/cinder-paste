@@ -139,7 +139,7 @@ async function dashboard(main: HTMLElement) {
       h('td', { class: 'col-wide', title: formatDate(p.expiresAt) }, expires),
       h('td', { class: 'col-wide num' }, formatBytes(p.size)),
       h('td', { class: 'col-wide' }, protection),
-      h('td', { class: 'meta' }, `Expires ${expires} · ${formatBytes(p.size)} · ${protection}`),
+      h('td', { class: 'meta' }, ...[`Expires ${expires}`, formatBytes(p.size), protection].flatMap((t, i) => [i ? ' · ' : '', h('span', { class: 'nowrap' }, t)])),
       h('td', { class: 'row-end' }, del),
     );
   }
