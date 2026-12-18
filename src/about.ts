@@ -13,7 +13,7 @@ Cinder encrypts everything in your browser before anything is sent. The server s
 
 **Without a password,** the key goes in the link after the \`#\`. Browsers never send that part of a link to a server, so only people you give the full link to can read it.
 
-**With a password,** the key is derived from it with **PBKDF2-HMAC-SHA512** (600,000 rounds). The link holds no key; share the password some other way.
+**With a password,** the link still carries the random key, and the encryption key is derived from both the link key and your password (**PBKDF2-HMAC-SHA512**, 600,000 rounds, then HKDF). Share the password some other way. Someone who steals the server's data still cannot guess the password offline.
 
 ## When someone opens it
 
@@ -28,7 +28,7 @@ Cinder uses only symmetric encryption. There is no public-key step for a quantum
 | Visible to the server | Never visible |
 | --- | --- |
 | When a paste was made and when it expires | The text, its title or language |
-| Your country, only to pick the size limit (never stored) | Which paste a page load is for (the ID stays after the #) |
+| Nothing about where you are | Which paste a page load is for (the ID stays after the #) |
 | Whether it burns after reading | The key or the password |
 | Whether it has a password | Who wrote it or who reads it |
 | A rough size bucket (1 KB, 2 KB, 4 KB…) | |
@@ -38,7 +38,7 @@ Requests are rate limited using a keyed hash of the IP address that is discarded
 ## Limits worth knowing
 
 - Every paste expires: after 3 hours at the shortest and 6 months at the longest.
-- Pastes can be up to 5 MB in Australia and 1 MB elsewhere. When storage gets within 5 MB of full, the oldest pastes are deleted early.
+- Pastes can be up to 5 MB. When storage gets within 5 MB of full, the oldest pastes are deleted early.
 - Zero logs: Cinder writes no logs and stores no IP addresses. Rate limits use an hourly-rotating keyed hash that expires within the hour.
 - Anyone who has the full link can read a paste without a password, so share links carefully.
 - Like every encrypted web app, Cinder relies on the page code it serves. The code is open source so anyone can check it.

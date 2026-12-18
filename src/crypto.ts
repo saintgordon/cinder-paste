@@ -6,7 +6,12 @@
  *   algorithm leaves AES-256 with ~128-bit security.
  * - No password: 32 random key bytes travel in the URL fragment, which
  *   browsers never send to the server.
- * - Password: key bytes = PBKDF2-HMAC-SHA512(password, 16-byte salt, 600k).
+ * - Password: the same random 256-bit URL key is still generated, and the
+ *   key bytes are HKDF(URL key || PBKDF2-HMAC-SHA512(password, salt, 600k)).
+ *   A stolen database alone cannot be used to guess the password offline.
+ *   Older password pastes (PBKDF2 output only, no URL key) still open.
+ * - The AES-GCM additional data binds the burn flag and expiry choice
+ *   ("cinder/v2|burn=0|exp=1d"); older pastes use "cinder/v1".
  * - HKDF-SHA512 splits the key bytes into an encryption key and an access
  *   token. The server stores only SHA-512(token), so it can check that a
  *   reader holds the key without ever learning it.
@@ -15,14 +20,34 @@
  *   the ciphertext reveals only a coarse size class.
  */
 
-import { FORMAT_VERSION, MAX_PADDED_BYTES, PBKDF2_ITERATIONS, bucketSize, type ContentKind, type PastePlaintext } from '../shared/format';
+import { EXPIRY_OPTIONS, FORMAT_VERSION, MAX_PADDED_BYTES, PBKDF2_ITERATIONS, bucketSize, type ContentKind, type ExpiryId, type PastePlaintext } from '../shared/format';
 
 export { bucketSize };
 
 const subtle = globalThis.crypto.subtle;
 const enc = new TextEncoder();
 const dec = new TextDecoder('utf-8', { fatal: true });
-const AAD = enc.encode('cinder/v1');
+const AAD_V1 = enc.encode('cinder/v1');
+export const MIN_PASSWORD_LENGTH = 12;
+
+function aadV2(burn: boolean, expiry: ExpiryId): Uint8Array<ArrayBuffer> {
+  return enc.encode(`cinder/v2|burn=${burn ? 1 : 0}|exp=${expiry}`);
+}
+
+export interface SealOptions {
+  burn: boolean;
+  expiry: ExpiryId;
+}
+
+export class WeakPasswordError extends Error {
+  constructor() {
+    super(`Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`);
+  }
+}
+
+export function passwordLongEnough(password: string): boolean {
+  return Array.from(password.normalize('NFKC')).length >= MIN_PASSWORD_LENGTH;
+}
 
 export function toB64url(bytes: Uint8Array): string {
   let s = '';
@@ -72,7 +97,7 @@ export function unpad(padded: Uint8Array): Uint8Array {
 
 export class PasteTooLargeError extends Error {
   constructor(public limit: number) {
-    super(`This paste is too large. The limit is ${Math.round(limit / (1024 * 1024))} MB${limit < MAX_PADDED_BYTES ? ' (5 MB in Australia)' : ''}.`);
+    super(`This paste is too large. The limit is ${Math.round(limit / (1024 * 1024))} MB.`);
   }
 }
 
@@ -123,6 +148,7 @@ interface DerivedKeys {
 
 async function splitKey(keyBytes: Uint8Array<ArrayBuffer>): Promise<DerivedKeys> {
   const ikm = await subtle.importKey('raw', keyBytes, 'HKDF', false, ['deriveKey', 'deriveBits']);
+  keyBytes.fill(0); // best effort: the raw key lives on only inside the CryptoKey
   const salt = new Uint8Array(64);
   const encKey = await subtle.deriveKey(
     { name: 'HKDF', hash: 'SHA-512', salt, info: enc.encode('cinder/v1/encrypt') },
@@ -140,6 +166,18 @@ export async function passwordKeyBytes(password: string, salt: Uint8Array<ArrayB
   return new Uint8Array(await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-512', salt, iterations }, base, 256));
 }
 
+/** Combine the random URL key with the password-derived bytes. Both inputs are wiped. */
+export async function combinePasswordKey(urlKey: Uint8Array<ArrayBuffer>, passwordBytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  const ikmBytes = new Uint8Array(urlKey.length + passwordBytes.length);
+  ikmBytes.set(urlKey, 0);
+  ikmBytes.set(passwordBytes, urlKey.length);
+  urlKey.fill(0);
+  passwordBytes.fill(0);
+  const ikm = await subtle.importKey('raw', ikmBytes, 'HKDF', false, ['deriveBits']);
+  ikmBytes.fill(0);
+  return new Uint8Array(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-512', salt: new Uint8Array(64), info: enc.encode('cinder/v2/password+url') }, ikm, 256));
+}
+
 /* ------------------------------- Encrypt/decrypt --------------------------- */
 
 export interface SealedPaste {
@@ -150,26 +188,26 @@ export interface SealedPaste {
   tokenHash: string;
   salt?: string;
   iterations?: number;
-  /** URL-fragment key, only when no password is set. */
+  /** URL-fragment key (always present for new pastes, with or without a password). */
   fragmentKey?: string;
 }
 
-export async function seal(content: PastePlaintext, password?: string, iterations = PBKDF2_ITERATIONS, maxPadded = MAX_PADDED_BYTES): Promise<SealedPaste> {
+/** `opts` binds burn and expiry into the AEAD; without it the legacy v1 additional data is used (tests only). */
+export async function seal(content: PastePlaintext, password?: string, iterations = PBKDF2_ITERATIONS, maxPadded = MAX_PADDED_BYTES, opts?: SealOptions): Promise<SealedPaste> {
+  if (password && !passwordLongEnough(password)) throw new WeakPasswordError();
   const padded = pad(encodePayload(content), maxPadded);
-  let keyBytes: Uint8Array<ArrayBuffer>;
+  let keyBytes: Uint8Array<ArrayBuffer> = randomBytes(32);
   const out: Partial<SealedPaste> = {};
+  out.fragmentKey = toB64url(keyBytes);
   if (password) {
     const salt = randomBytes(16);
-    keyBytes = await passwordKeyBytes(password, salt, iterations);
+    keyBytes = await combinePasswordKey(keyBytes, await passwordKeyBytes(password, salt, iterations));
     out.salt = toB64url(salt);
     out.iterations = iterations;
-  } else {
-    keyBytes = randomBytes(32);
-    out.fragmentKey = toB64url(keyBytes);
   }
   const { encKey, token } = await splitKey(keyBytes);
   const iv = randomBytes(12);
-  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, encKey, padded));
+  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: opts ? aadV2(opts.burn, opts.expiry) : AAD_V1 }, encKey, padded));
   return {
     ...out,
     ciphertext: toB64url(ct),
@@ -179,18 +217,35 @@ export async function seal(content: PastePlaintext, password?: string, iteration
   };
 }
 
+/** What a reader knows from the server's metadata, to verify the bound burn flag. */
+export interface UnlockContext {
+  burn: boolean;
+}
+
 /** Derive what a reader needs: the token to present and a function that decrypts. */
 export async function unlock(keyBytes: Uint8Array<ArrayBuffer>) {
   const { encKey, token } = await splitKey(keyBytes);
   return {
     token,
-    async decrypt(ciphertext: string, iv: string): Promise<PastePlaintext> {
-      let padded: Uint8Array;
-      try {
-        padded = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: fromB64url(iv), additionalData: AAD }, encKey, fromB64url(ciphertext)));
-      } catch {
-        throw new DecryptError();
+    /**
+     * With `ctx`, tries the v2 additional data (burn flag from the server, each expiry choice, since
+     * the exact choice is not exposed), then the legacy v1 data. A server that flips the burn flag
+     * or swaps in a different expiry makes a v2 paste fail to open; v1 pastes carry no such binding.
+     */
+    async decrypt(ciphertext: string, iv: string, ctx?: UnlockContext): Promise<PastePlaintext> {
+      const aads = [...(ctx ? EXPIRY_OPTIONS.map((o) => aadV2(ctx.burn, o.id)) : []), AAD_V1];
+      const ivBytes = fromB64url(iv);
+      const ct = fromB64url(ciphertext);
+      let padded: Uint8Array | null = null;
+      for (const additionalData of aads) {
+        try {
+          padded = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: ivBytes, additionalData }, encKey, ct));
+          break;
+        } catch {
+          /* try the next candidate */
+        }
       }
+      if (!padded) throw new DecryptError();
       try {
         return decodePayload(unpad(padded));
       } catch {

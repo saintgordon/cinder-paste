@@ -1292,3 +1292,5 @@ main {
     outline: 2px solid Highlight;
   }
 }
+
+.link-badge { font-size: 0.8em; font-weight: 600; white-space: nowrap; opacity: 0.85; }

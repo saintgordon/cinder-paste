@@ -38,15 +38,8 @@ export const MAX_PBKDF2_ITERATIONS = 5_000_000;
 const KiB = 1024;
 const MiB = 1024 * 1024;
 
-/** Paste size limits, measured on the padded plaintext. Visitors in Australia get 5 MB. */
-export const LIMIT_AUSTRALIA = 5 * MiB;
-export const LIMIT_ELSEWHERE = 1 * MiB;
-/** Absolute ceiling the server ever accepts. */
-export const MAX_PADDED_BYTES = LIMIT_AUSTRALIA;
-
-export function limitForCountry(country: string | null | undefined): number {
-  return (country ?? '').toUpperCase() === 'AU' ? LIMIT_AUSTRALIA : LIMIT_ELSEWHERE;
-}
+/** Paste size limit for everyone, measured on the padded plaintext. */
+export const MAX_PADDED_BYTES = 5 * MiB;
 
 /**
  * Padding buckets: powers of two from 1 KB to 1 MB, then 256 KB steps.
@@ -144,6 +137,7 @@ export interface PasteMeta {
   salt?: string;
   iterations?: number;
   burn: boolean;
+  /** Rounded to the UTC day by the server: show a date only. */
   createdAt: number;
   expiresAt: number;
 }
@@ -161,7 +155,6 @@ export interface ReadChunkResponse {
 
 export interface LimitsResponse {
   maxBytes: number;
-  inAustralia: boolean;
 }
 
 export interface AdminPasteRow {
@@ -201,7 +194,7 @@ export function validateCreate(input: unknown, maxPadded: number): Result<Create
     return {
       ok: false,
       status: 413,
-      error: maxPadded === LIMIT_AUSTRALIA ? 'This paste is too large. The limit is 5 MB.' : 'This paste is too large. The limit is 1 MB (5 MB in Australia).',
+      error: 'This paste is too large. The limit is 5 MB.',
     };
   const total = ciphertextChars(size);
   if (typeof chunks !== 'number' || chunks !== chunkCount(total)) return { ok: false, error: 'Invalid chunk count.' };
