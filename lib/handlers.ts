@@ -99,9 +99,8 @@ function pasteId(body: Record<string, unknown>): string | null {
 
 export async function limits(req: Request): Promise<Response> {
   // Same ceiling for everyone: no geo header is read, so limits can't reveal where an author is.
-  // `inAustralia` is kept (always false) only so older clients keep parsing the response.
   void req;
-  const body: LimitsResponse = { maxBytes: MAX_PADDED_BYTES, inAustralia: false };
+  const body: LimitsResponse = { maxBytes: MAX_PADDED_BYTES };
   return json(200, body);
 }
 

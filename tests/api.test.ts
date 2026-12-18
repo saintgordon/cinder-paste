@@ -3,7 +3,7 @@ import { route } from '../lib/handlers';
 import { MemoryStore, setStoreForTests } from '../lib/store';
 import { hashPassword, sha512Hex } from '../lib/security';
 import { seal, unlock, keyFromFragment } from '../src/crypto';
-import { CHUNK_CHARS, EXPIRY_OPTIONS, LIMIT_AUSTRALIA, LIMIT_ELSEWHERE, chunkCount, ciphertextChars } from '../shared/format';
+import { CHUNK_CHARS, EXPIRY_OPTIONS, MAX_PADDED_BYTES, chunkCount, ciphertextChars } from '../shared/format';
 
 const ORIGIN = 'https://cinder.test';
 let store: MemoryStore;
@@ -66,9 +66,11 @@ afterEach(() => {
   delete process.env.STORAGE_CAPACITY_BYTES;
 });
 
+const ONE_MIB = 1024 * 1024;
+
 describe('limits', () => {
   it('gives everyone the same limit and ignores geo headers', async () => {
-    const expected = { maxBytes: LIMIT_AUSTRALIA, inAustralia: false };
+    const expected = { maxBytes: MAX_PADDED_BYTES };
     expect(await (await req('GET', '/api/limits', undefined, { 'x-vercel-ip-country': 'AU' })).json()).toEqual(expected);
     expect(await (await req('GET', '/api/limits', undefined, { 'x-vercel-ip-country': 'US' })).json()).toEqual(expected);
     expect(await (await req('GET', '/api/limits')).json()).toEqual(expected);
@@ -76,16 +78,16 @@ describe('limits', () => {
 
   it('accepts the same size from any country', async () => {
     for (const country of ['NZ', 'AU', 'US']) {
-      expect((await upload(fakeSealed(LIMIT_AUSTRALIA), { country })).res.status).toBe(201);
+      expect((await upload(fakeSealed(MAX_PADDED_BYTES), { country })).res.status).toBe(201);
     }
-    expect((await upload(fakeSealed(LIMIT_AUSTRALIA + 256 * 1024), { country: 'AU' })).res.status).toBe(400);
+    expect((await upload(fakeSealed(MAX_PADDED_BYTES + 256 * 1024), { country: 'AU' })).res.status).toBe(400);
   });
 });
 
 describe('big pastes travel in pieces', () => {
   it('stores a 5 MB paste in 3 pieces and reads it back', async () => {
     const body = 'z'.repeat(5 * 1024 * 1024 - 200);
-    const s = await seal({ kind: 'text', body }, undefined, undefined, LIMIT_AUSTRALIA);
+    const s = await seal({ kind: 'text', body }, undefined, undefined, MAX_PADDED_BYTES);
     expect(chunkCount(s.ciphertext.length)).toBe(3);
     const { res, id } = await upload(s, { country: 'AU' });
     expect(res.status).toBe(201);
@@ -99,7 +101,7 @@ describe('big pastes travel in pieces', () => {
   });
 
   it('hides a paste until every piece has arrived, and rejects bad pieces', async () => {
-    const s = fakeSealed(LIMIT_AUSTRALIA);
+    const s = fakeSealed(MAX_PADDED_BYTES);
     const res = await req('POST', '/api/paste', { iv: s.iv, tokenHash: s.tokenHash, expiry: '1d', burn: false, size: s.size, chunks: 3, data: s.ciphertext.slice(0, CHUNK_CHARS) }, { 'x-vercel-ip-country': 'AU' });
     const { id, uploadToken } = (await res.json()) as { id: string; uploadToken: string };
     expect(uploadToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -116,7 +118,7 @@ describe('big pastes travel in pieces', () => {
   });
 
   it('drops unfinished pastes after the upload window', async () => {
-    const s = fakeSealed(LIMIT_AUSTRALIA);
+    const s = fakeSealed(MAX_PADDED_BYTES);
     const res = await req('POST', '/api/paste', { iv: s.iv, tokenHash: s.tokenHash, expiry: '1d', burn: false, size: s.size, chunks: 3, data: s.ciphertext.slice(0, CHUNK_CHARS) }, { 'x-vercel-ip-country': 'AU' });
     expect(res.status).toBe(201);
     expect(await store.usedBytes()).toBeGreaterThan(0);
@@ -125,7 +127,7 @@ describe('big pastes travel in pieces', () => {
   });
 
   it('burns a big paste: each piece can be read once, then it is gone', async () => {
-    const s = await seal({ kind: 'text', body: 'q'.repeat(4 * 1024 * 1024) }, undefined, undefined, LIMIT_AUSTRALIA);
+    const s = await seal({ kind: 'text', body: 'q'.repeat(4 * 1024 * 1024) }, undefined, undefined, MAX_PADDED_BYTES);
     const { id } = await upload(s, { country: 'AU', burn: true });
     const u = await unlock(keyFromFragment(s.fragmentKey!)!);
     const first = (await (await req('POST', '/api/paste/open', { id, token: u.token })).json()) as { chunks: number; burned: boolean };
@@ -145,7 +147,7 @@ describe('storage cap', () => {
     const ids: string[] = [];
     let rejected = 0;
     for (let i = 0; i < 7; i++) {
-      const { res, id } = await upload(fakeSealed(LIMIT_ELSEWHERE), { ip: `198.51.100.${i}` });
+      const { res, id } = await upload(fakeSealed(ONE_MIB), { ip: `198.51.100.${i}` });
       if (res.status === 201) ids.push(id);
       else {
         expect(res.status).toBe(507);
@@ -160,14 +162,14 @@ describe('storage cap', () => {
 
   it('refuses a paste that could never fit', async () => {
     process.env.STORAGE_CAPACITY_BYTES = String(5 * 1024 * 1024);
-    expect((await upload(fakeSealed(LIMIT_ELSEWHERE))).res.status).toBe(507);
+    expect((await upload(fakeSealed(ONE_MIB))).res.status).toBe(507);
   });
 
   it('caps what one client can store per day', async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 13; i++) {
       store.now = () => Date.now() + i * 3601 * 1000; // new hourly window each time
-      statuses.push((await upload(fakeSealed(LIMIT_AUSTRALIA), { ip: '203.0.113.50' })).res.status);
+      statuses.push((await upload(fakeSealed(MAX_PADDED_BYTES), { ip: '203.0.113.50' })).res.status);
     }
     expect(statuses.slice(0, 12)).toEqual(Array(12).fill(201));
     expect(statuses[12]).toBe(429);
@@ -229,7 +231,7 @@ describe('create', () => {
 
   it('caps how many bytes one client can store per hour', async () => {
     const statuses: number[] = [];
-    for (let i = 0; i < 6; i++) statuses.push((await upload(fakeSealed(LIMIT_AUSTRALIA), { ip: '203.0.113.9', country: 'AU' })).res.status);
+    for (let i = 0; i < 6; i++) statuses.push((await upload(fakeSealed(MAX_PADDED_BYTES), { ip: '203.0.113.9', country: 'AU' })).res.status);
     expect(statuses.slice(0, 5).every((s) => s === 201)).toBe(true);
     expect(statuses[5]).toBe(429);
   });
@@ -475,7 +477,7 @@ describe('meta endpoint', () => {
 
 describe('multi-chunk accounting', () => {
   it('refreshes the pending window on each chunk and frees all bytes after a burn', async () => {
-    const s = fakeSealed(LIMIT_AUSTRALIA);
+    const s = fakeSealed(MAX_PADDED_BYTES);
     const t0 = Date.now();
     store.now = () => t0;
     const res = await req('POST', '/api/paste', { iv: s.iv, tokenHash: s.tokenHash, expiry: '1d', burn: true, size: s.size, chunks: 3, data: s.ciphertext.slice(0, CHUNK_CHARS) });
