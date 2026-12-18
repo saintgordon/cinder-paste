@@ -178,7 +178,7 @@ test('in-page anchors do not reload or destroy a burn paste', async ({ page }) =
   await page.goto(link);
   await page.getByRole('button', { name: 'Open and delete' }).click();
   await expect(page.locator('article.markdown')).toContainText('the footnote');
-  await page.locator('a.footnote-ref').first().click();
+  await page.locator('.footnote-ref a').first().click();
   await page.locator('a.footnote-backref').first().click();
   await page.getByRole('link', { name: 'Skip to content' }).focus();
   await page.keyboard.press('Enter');
