@@ -162,6 +162,24 @@ if n == 1 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end
 return n
 `;
 
+type Raw = Record<string, unknown> | unknown[] | null | undefined;
+
+/**
+ * HMGET results come back as an array in field order when automatic
+ * deserialization is off, and as an object when it is on. Accept both.
+ */
+export function fieldsOf(names: string[], raw: Raw): Record<string, string | null> | null {
+  if (!raw) return null;
+  const out: Record<string, string | null> = {};
+  names.forEach((n, i) => {
+    const v = Array.isArray(raw) ? raw[i] : (raw as Record<string, unknown>)[n];
+    out[n] = v === null || v === undefined ? null : String(v);
+  });
+  return out;
+}
+
+const META_FIELDS = ['b', 'cr', 'ex', 's', 'it'];
+
 export class RedisStore implements Store {
   constructor(private redis: Redis) {}
 
@@ -173,15 +191,15 @@ export class RedisStore implements Store {
   }
 
   async getMeta(id: string) {
-    const h = await this.redis.hmget<Record<string, string | number | null>>(PASTE(id), 'b', 'cr', 'ex', 's', 'it');
-    if (!h || h.cr === null || h.cr === undefined) return null;
+    const h = fieldsOf(META_FIELDS, (await this.redis.hmget(PASTE(id), ...META_FIELDS)) as Raw);
+    if (!h || h.cr === null) return null;
     const meta: Omit<StoredPaste, 'ciphertext' | 'iv' | 'tokenHash'> = {
-      burn: String(h.b) === '1',
+      burn: h.b === '1',
       createdAt: Number(h.cr),
       expiresAt: Number(h.ex),
     };
     if (h.s) {
-      meta.salt = String(h.s);
+      meta.salt = h.s;
       meta.iterations = Number(h.it);
     }
     return meta;
@@ -206,16 +224,16 @@ export class RedisStore implements Store {
     if (ids.length === 0) return [];
     const p = this.redis.pipeline();
     for (const id of ids) {
-      p.hmget(PASTE(id), 'b', 'cr', 'ex', 's');
+      p.hmget(PASTE(id), ...META_FIELDS);
       p.hstrlen(PASTE(id), 'c');
     }
     const res = await p.exec();
     const rows: AdminPasteRow[] = [];
     ids.forEach((id, i) => {
-      const h = res[i * 2] as Record<string, unknown> | null;
+      const h = fieldsOf(META_FIELDS, res[i * 2] as Raw);
       const size = Number(res[i * 2 + 1] ?? 0);
-      if (!h || h.cr === null || h.cr === undefined) return;
-      rows.push({ id, burn: String(h.b) === '1', createdAt: Number(h.cr), expiresAt: Number(h.ex), hasPassword: !!h.s, size });
+      if (!h || h.cr === null) return;
+      rows.push({ id, burn: h.b === '1', createdAt: Number(h.cr), expiresAt: Number(h.ex), hasPassword: !!h.s, size });
     });
     return rows.sort((a, b) => b.createdAt - a.createdAt);
   }
