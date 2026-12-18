@@ -8,6 +8,7 @@
   --code-bg: #121316;
   --line: #25272c;
   --line-strong: #34373e;
+  --line-hover: #474b53;
   --text: #e6e8eb;
   --muted: #a0a6af;
   --faint: #7d838d;
@@ -358,7 +359,7 @@ main {
 }
 .select:hover,
 .input:hover {
-  border-color: #474b53;
+  border-color: var(--line-hover);
 }
 .select:focus-visible,
 .input:focus-visible {
@@ -1179,12 +1180,10 @@ main {
     height: clamp(200px, 34dvh, 560px);
   }
   .options {
-    padding: 12px 14px;
-  }
-  .options {
     flex-direction: column;
     align-items: stretch;
     gap: 14px;
+    padding: 12px 14px;
   }
   .option {
     justify-content: space-between;

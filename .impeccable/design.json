@@ -1,0 +1,472 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T19:32:12+00:00",
+  "title": "Design System: Cinder",
+  "extensions": {
+    "colorMeta": {
+      "graphite-ground": {
+        "role": "neutral",
+        "displayName": "Graphite Ground",
+        "canonical": "oklch(16.4% 0.005 264)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242527",
+          "#414244",
+          "#606164",
+          "#818285",
+          "#a4a5a8",
+          "#c8c9cb",
+          "#eeeef0"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "oklch(19.6% 0.006 271)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242527",
+          "#414245",
+          "#606165",
+          "#818286",
+          "#a4a5a9",
+          "#c8c9cc",
+          "#eeeef0"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "oklch(23.0% 0.008 264)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#242528",
+          "#404246",
+          "#5f6166",
+          "#808287",
+          "#a3a5aa",
+          "#c7c9cd",
+          "#edeef1"
+        ]
+      },
+      "code-ground": {
+        "role": "neutral",
+        "displayName": "Code Ground",
+        "canonical": "oklch(18.7% 0.006 271)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242527",
+          "#414245",
+          "#606165",
+          "#818286",
+          "#a4a5a9",
+          "#c8c9cc",
+          "#eeeef0"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(27.3% 0.010 268)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#242529",
+          "#404247",
+          "#5f6167",
+          "#808288",
+          "#a3a5ab",
+          "#c7c9ce",
+          "#edeef1"
+        ]
+      },
+      "hairline-strong": {
+        "role": "neutral",
+        "displayName": "Hairline Strong",
+        "canonical": "oklch(33.7% 0.013 267)",
+        "tonalRamp": [
+          "#0a0b0e",
+          "#23252a",
+          "#3f4248",
+          "#5e6169",
+          "#7f828a",
+          "#a2a5ad",
+          "#c6c9cf",
+          "#edeef2"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Text",
+        "canonical": "oklch(93.0% 0.005 258)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242527",
+          "#414244",
+          "#606164",
+          "#818285",
+          "#a3a5a8",
+          "#c8c9cb",
+          "#edeef0"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "oklch(72.3% 0.015 258)",
+        "tonalRamp": [
+          "#090b0e",
+          "#22252a",
+          "#3e4249",
+          "#5c626a",
+          "#7d838b",
+          "#a0a5ad",
+          "#c5c9d0",
+          "#eceff3"
+        ]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint",
+        "canonical": "oklch(60.8% 0.017 261)",
+        "tonalRamp": [
+          "#090b0e",
+          "#22252b",
+          "#3d424a",
+          "#5c626b",
+          "#7d838d",
+          "#a0a5af",
+          "#c5c9d1",
+          "#eceff4"
+        ]
+      },
+      "signal-blue": {
+        "role": "primary",
+        "displayName": "Signal Blue",
+        "canonical": "oklch(77.9% 0.112 260)",
+        "tonalRamp": [
+          "#010a20",
+          "#0b234b",
+          "#204077",
+          "#3a60a0",
+          "#5a82c4",
+          "#80a6e4",
+          "#abcbfe",
+          "#dbf0ff"
+        ]
+      },
+      "signal-blue-hover": {
+        "role": "primary",
+        "displayName": "Signal Blue Hover",
+        "canonical": "oklch(82.9% 0.085 261)",
+        "tonalRamp": [
+          "#030b1b",
+          "#132442",
+          "#2a416a",
+          "#466191",
+          "#6683b5",
+          "#8aa6d6",
+          "#b3caf2",
+          "#e0efff"
+        ]
+      },
+      "signal-blue-soft": {
+        "role": "primary",
+        "displayName": "Signal Blue Soft",
+        "canonical": "rgb(141 184 255 / 0.14)",
+        "tonalRamp": [
+          "#010a20",
+          "#0b234b",
+          "#204077",
+          "#3a60a0",
+          "#5a82c4",
+          "#80a6e4",
+          "#abcbfe",
+          "#dbf0ff"
+        ]
+      },
+      "on-accent": {
+        "role": "primary",
+        "displayName": "On Accent",
+        "canonical": "oklch(19.3% 0.040 261)",
+        "tonalRamp": [
+          "#070b13",
+          "#1d2533",
+          "#374255",
+          "#556278",
+          "#75839a",
+          "#99a6bc",
+          "#bfcadc",
+          "#e8effb"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger",
+        "canonical": "oklch(79.2% 0.120 20)",
+        "tonalRamp": [
+          "#1d0103",
+          "#460d12",
+          "#702429",
+          "#994144",
+          "#bf6364",
+          "#e18989",
+          "#fdb3b2",
+          "#ffe1e0"
+        ]
+      },
+      "danger-soft": {
+        "role": "status",
+        "displayName": "Danger Soft",
+        "canonical": "rgb(255 155 155 / 0.12)",
+        "tonalRamp": [
+          "#1d0103",
+          "#460d12",
+          "#702429",
+          "#994144",
+          "#bf6364",
+          "#e18989",
+          "#fdb3b2",
+          "#ffe1e0"
+        ]
+      },
+      "ok": {
+        "role": "status",
+        "displayName": "OK",
+        "canonical": "oklch(82.1% 0.094 141)",
+        "tonalRamp": [
+          "#020f01",
+          "#102d0b",
+          "#264d20",
+          "#426e3b",
+          "#63905b",
+          "#88b381",
+          "#b2d5ac",
+          "#e0f6dc"
+        ]
+      },
+      "warn": {
+        "role": "status",
+        "displayName": "Warn",
+        "canonical": "oklch(82.3% 0.099 65)",
+        "tonalRamp": [
+          "#170600",
+          "#3c1c00",
+          "#613600",
+          "#87541a",
+          "#ab753f",
+          "#cc9a69",
+          "#eac099",
+          "#ffe9d0"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "page-title": {
+        "displayName": "Page Title",
+        "purpose": "Admin page heading; the largest interface type."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Result card and gate/error card headings."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "The Cinder name in the header."
+      },
+      "reading": {
+        "displayName": "Reading",
+        "purpose": "Rendered Markdown body text."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default page text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Buttons, segmented tabs, field and option labels."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Status bar, footer, meter, table headers, small buttons."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Editor, gutter, code blocks, plain pastes, share link, paste ids."
+      }
+    },
+    "shadows": [
+      {
+        "name": "focus-halo",
+        "value": "0 0 0 3px rgb(141 184 255 / 0.14)",
+        "purpose": "Input and select focus ring, with a Signal Blue border."
+      },
+      {
+        "name": "segment-selected-edge",
+        "value": "inset 0 0 0 1px rgb(141 184 255 / 0.35)",
+        "purpose": "Accent-tinted hairline on the selected segmented tab."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The single easing curve for all transitions."
+      },
+      {
+        "name": "duration-ui",
+        "value": "150ms",
+        "purpose": "Colour, border and press transitions on controls."
+      },
+      {
+        "name": "duration-switch",
+        "value": "180ms",
+        "purpose": "Switch thumb slide and track colour."
+      },
+      {
+        "name": "rise",
+        "value": "320ms; from opacity 0, translateY(8px), blur(2px)",
+        "purpose": "The one authored entrance: the result card."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "1ms",
+        "purpose": "All animation and transition durations under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "small",
+        "value": "720px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one blue action per view: Create paste, Copy link, Unlock.",
+      "html": "<button class=\"ds-btn ds-btn-primary\"><svg class=\"ds-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M8.5 8.5h11v11h-11z\"/><path d=\"M15.5 8.5v-4h-11v11h4\"/></svg>Copy link</button>",
+      "css": ":host{--bg:#0d0e10;--panel:#141518;--raised:#1b1d21;--code-bg:#121316;--line:#25272c;--line-strong:#34373e;--text:#e6e8eb;--muted:#a0a6af;--faint:#7d838d;--accent:#8db8ff;--accent-hover:#a8c8ff;--accent-soft:rgb(141 184 255 / 0.14);--on-accent:#0a1426;--danger:#ff9b9b;--danger-soft:rgb(255 155 155 / 0.12);--ok:#a3d49b;--warn:#f2b880;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;--mono:ui-monospace,'SF Mono',SFMono-Regular,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;--r:8px;--r-sm:6px;--ease:cubic-bezier(0.16,1,0.3,1);color-scheme:dark;}.ds-icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--r);font:500 14px/1 var(--sans);cursor:pointer;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),transform 150ms var(--ease);}.ds-btn:active{transform:translateY(1px);}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}.ds-btn-primary{background:var(--accent);color:var(--on-accent);font-weight:600;}.ds-btn-primary:hover{background:var(--accent-hover);}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Secondary actions: Open paste, New paste, Raw.",
+      "html": "<button class=\"ds-btn ds-btn-quiet\"><svg class=\"ds-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 5v14\"/><path d=\"M5 12h14\"/></svg>New paste</button>",
+      "css": ":host{--bg:#0d0e10;--panel:#141518;--raised:#1b1d21;--code-bg:#121316;--line:#25272c;--line-strong:#34373e;--text:#e6e8eb;--muted:#a0a6af;--faint:#7d838d;--accent:#8db8ff;--accent-hover:#a8c8ff;--accent-soft:rgb(141 184 255 / 0.14);--on-accent:#0a1426;--danger:#ff9b9b;--danger-soft:rgb(255 155 155 / 0.12);--ok:#a3d49b;--warn:#f2b880;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;--mono:ui-monospace,'SF Mono',SFMono-Regular,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;--r:8px;--r-sm:6px;--ease:cubic-bezier(0.16,1,0.3,1);color-scheme:dark;}.ds-icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--r);font:500 14px/1 var(--sans);cursor:pointer;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),transform 150ms var(--ease);}.ds-btn:active{transform:translateY(1px);}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}.ds-btn-quiet{background:var(--panel);border-color:var(--line-strong);color:var(--text);}.ds-btn-quiet:hover{background:var(--raised);}.ds-btn-quiet[aria-pressed='true']{border-color:var(--accent);background:var(--accent-soft);}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive admin actions.",
+      "html": "<button class=\"ds-btn ds-btn-danger\">Delete</button>",
+      "css": ":host{--bg:#0d0e10;--panel:#141518;--raised:#1b1d21;--code-bg:#121316;--line:#25272c;--line-strong:#34373e;--text:#e6e8eb;--muted:#a0a6af;--faint:#7d838d;--accent:#8db8ff;--accent-hover:#a8c8ff;--accent-soft:rgb(141 184 255 / 0.14);--on-accent:#0a1426;--danger:#ff9b9b;--danger-soft:rgb(255 155 155 / 0.12);--ok:#a3d49b;--warn:#f2b880;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;--mono:ui-monospace,'SF Mono',SFMono-Regular,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;--r:8px;--r-sm:6px;--ease:cubic-bezier(0.16,1,0.3,1);color-scheme:dark;}.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--r);font:500 14px/1 var(--sans);cursor:pointer;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),transform 150ms var(--ease);}.ds-btn:active{transform:translateY(1px);}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}.ds-btn-danger{background:var(--danger-soft);border-color:rgb(255 155 155 / 0.35);color:var(--danger);}.ds-btn-danger:hover{background:rgb(255 155 155 / 0.2);}"
+    },
+    {
+      "name": "Segmented Tabs",
+      "kind": "nav",
+      "refersTo": "segment-selected",
+      "description": "Markdown | Code | Text and Write | Preview; selected segment in the accent.",
+      "html": "<div class=\"ds-seg\" role=\"radiogroup\"><button class=\"ds-segment\" role=\"radio\" aria-checked=\"true\">Markdown</button><button class=\"ds-segment\" role=\"radio\" aria-checked=\"false\">Code</button><button class=\"ds-segment\" role=\"radio\" aria-checked=\"false\">Text</button></div>",
+      "css": ":host{--bg:#0d0e10;--panel:#141518;--raised:#1b1d21;--code-bg:#121316;--line:#25272c;--line-strong:#34373e;--text:#e6e8eb;--muted:#a0a6af;--faint:#7d838d;--accent:#8db8ff;--accent-hover:#a8c8ff;--accent-soft:rgb(141 184 255 / 0.14);--on-accent:#0a1426;--danger:#ff9b9b;--danger-soft:rgb(255 155 155 / 0.12);--ok:#a3d49b;--warn:#f2b880;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;--mono:ui-monospace,'SF Mono',SFMono-Regular,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;--r:8px;--r-sm:6px;--ease:cubic-bezier(0.16,1,0.3,1);color-scheme:dark;}.ds-seg{display:inline-flex;padding:4px;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:10px;}.ds-segment{min-height:32px;padding:0 14px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font:500 14px/1 var(--sans);cursor:pointer;transition:background-color 150ms var(--ease),color 150ms var(--ease);}.ds-segment:hover{color:var(--text);}.ds-segment:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}.ds-segment[aria-checked='true']{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px rgb(141 184 255 / 0.35);}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Graphite well with a blue focus border and halo.",
+      "html": "<input class=\"ds-input\" type=\"password\" placeholder=\"Optional\">",
+      "css": ":host{--bg:#0d0e10;--panel:#141518;--raised:#1b1d21;--code-bg:#121316;--line:#25272c;--line-strong:#34373e;--text:#e6e8eb;--muted:#a0a6af;--faint:#7d838d;--accent:#8db8ff;--accent-hover:#a8c8ff;--accent-soft:rgb(141 184 255 / 0.14);--on-accent:#0a1426;--danger:#ff9b9b;--danger-soft:rgb(255 155 155 / 0.12);--ok:#a3d49b;--warn:#f2b880;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;--mono:ui-monospace,'SF Mono',SFMono-Regular,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;--r:8px;--r-sm:6px;--ease:cubic-bezier(0.16,1,0.3,1);color-scheme:dark;}.ds-input{min-height:40px;width:260px;padding:0 12px;border:1px solid var(--line-strong);border-radius:var(--r);background:var(--bg);color:var(--text);font:14px/1.2 var(--sans);transition:border-color 150ms var(--ease);}.ds-input::placeholder{color:var(--faint);}.ds-input:hover{border-color:#474b53;}.ds-input:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}"
+    },
+    {
+      "name": "Burn Switch",
+      "kind": "custom",
+      "refersTo": "switch-on",
+      "description": "Burn after reading toggle.",
+      "html": "<button class=\"ds-switch\" role=\"switch\" aria-checked=\"true\" aria-label=\"Burn after reading\"><span class=\"ds-thumb\"></span></button>",
+      "css": ":host{--bg:#0d0e10;--panel:#141518;--raised:#1b1d21;--code-bg:#121316;--line:#25272c;--line-strong:#34373e;--text:#e6e8eb;--muted:#a0a6af;--faint:#7d838d;--accent:#8db8ff;--accent-hover:#a8c8ff;--accent-soft:rgb(141 184 255 / 0.14);--on-accent:#0a1426;--danger:#ff9b9b;--danger-soft:rgb(255 155 155 / 0.12);--ok:#a3d49b;--warn:#f2b880;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;--mono:ui-monospace,'SF Mono',SFMono-Regular,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;--r:8px;--r-sm:6px;--ease:cubic-bezier(0.16,1,0.3,1);color-scheme:dark;}.ds-switch{position:relative;width:44px;height:26px;padding:0;border:1px solid var(--line-strong);border-radius:999px;background:var(--raised);cursor:pointer;transition:background-color 180ms var(--ease),border-color 180ms var(--ease);}.ds-thumb{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:transform 180ms var(--ease),background-color 180ms var(--ease);}.ds-switch[aria-checked='true']{background:var(--accent);border-color:var(--accent);}.ds-switch[aria-checked='true'] .ds-thumb{transform:translateX(18px);background:var(--on-accent);}.ds-switch:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}"
+    },
+    {
+      "name": "Options Row",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "The single bordered settings row under the editor.",
+      "html": "<div class=\"ds-options\"><label class=\"ds-opt\"><svg class=\"ds-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z\"/><path d=\"M12 7.5V12l3 2\"/></svg>Expires in <span class=\"ds-val\">1 day</span></label><label class=\"ds-opt\"><svg class=\"ds-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z\"/><path d=\"M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z\"/><path d=\"M4 20 20 4\"/></svg>Burn after reading</label></div>",
+      "css": ":host{--bg:#0d0e10;--panel:#141518;--raised:#1b1d21;--code-bg:#121316;--line:#25272c;--line-strong:#34373e;--text:#e6e8eb;--muted:#a0a6af;--faint:#7d838d;--accent:#8db8ff;--accent-hover:#a8c8ff;--accent-soft:rgb(141 184 255 / 0.14);--on-accent:#0a1426;--danger:#ff9b9b;--danger-soft:rgb(255 155 155 / 0.12);--ok:#a3d49b;--warn:#f2b880;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;--mono:ui-monospace,'SF Mono',SFMono-Regular,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;--r:8px;--r-sm:6px;--ease:cubic-bezier(0.16,1,0.3,1);color-scheme:dark;}.ds-icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}.ds-options{display:flex;flex-wrap:wrap;align-items:center;gap:12px 32px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);color:var(--text);font:500 14px/1.5 var(--sans);}.ds-opt{display:flex;align-items:center;gap:10px;}.ds-opt .ds-icon{width:18px;height:18px;color:var(--muted);}.ds-val{padding:6px 12px;border:1px solid var(--line-strong);border-radius:var(--r);background:var(--bg);}"
+    },
+    {
+      "name": "Editor",
+      "kind": "custom",
+      "refersTo": "code-frame",
+      "description": "Signature gutter-lined writing surface on Code Ground.",
+      "html": "<div class=\"ds-editor\"><div class=\"ds-gutter\">1\n2\n3</div><pre class=\"ds-code\"># Notes\n\nShip it **today**.</pre></div>",
+      "css": ":host{--bg:#0d0e10;--panel:#141518;--raised:#1b1d21;--code-bg:#121316;--line:#25272c;--line-strong:#34373e;--text:#e6e8eb;--muted:#a0a6af;--faint:#7d838d;--accent:#8db8ff;--accent-hover:#a8c8ff;--accent-soft:rgb(141 184 255 / 0.14);--on-accent:#0a1426;--danger:#ff9b9b;--danger-soft:rgb(255 155 155 / 0.12);--ok:#a3d49b;--warn:#f2b880;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;--mono:ui-monospace,'SF Mono',SFMono-Regular,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;--r:8px;--r-sm:6px;--ease:cubic-bezier(0.16,1,0.3,1);color-scheme:dark;}.ds-editor{display:grid;grid-template-columns:calc(2ch + 24px) 1fr;background:var(--code-bg);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;font:14px/1.6 var(--mono);}.ds-editor:hover{border-color:var(--line-strong);}.ds-gutter{padding:12px 10px 12px 0;text-align:right;white-space:pre;color:var(--faint);border-right:1px solid var(--line);font-variant-numeric:tabular-nums;}.ds-code{margin:0;padding:12px 16px;color:var(--text);font:inherit;}"
+    },
+    {
+      "name": "Viewer Status Bar",
+      "kind": "custom",
+      "refersTo": "status-bar",
+      "description": "Signature slim bar above a paste: type, expiry, burn state, actions.",
+      "html": "<div class=\"ds-status\"><ul class=\"ds-items\"><li>Markdown</li><li><svg class=\"ds-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z\"/><path d=\"M12 7.5V12l3 2\"/></svg>Expires in 3 days</li></ul><button class=\"ds-btn ds-btn-primary ds-small\"><svg class=\"ds-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M8.5 8.5h11v11h-11z\"/><path d=\"M15.5 8.5v-4h-11v11h4\"/></svg>Copy</button></div>",
+      "css": ":host{--bg:#0d0e10;--panel:#141518;--raised:#1b1d21;--code-bg:#121316;--line:#25272c;--line-strong:#34373e;--text:#e6e8eb;--muted:#a0a6af;--faint:#7d838d;--accent:#8db8ff;--accent-hover:#a8c8ff;--accent-soft:rgb(141 184 255 / 0.14);--on-accent:#0a1426;--danger:#ff9b9b;--danger-soft:rgb(255 155 155 / 0.12);--ok:#a3d49b;--warn:#f2b880;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;--mono:ui-monospace,'SF Mono',SFMono-Regular,'Cascadia Code','JetBrains Mono',Menlo,Consolas,'Liberation Mono',monospace;--r:8px;--r-sm:6px;--ease:cubic-bezier(0.16,1,0.3,1);color-scheme:dark;}.ds-icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border:1px solid transparent;border-radius:var(--r);font:500 14px/1 var(--sans);cursor:pointer;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),transform 150ms var(--ease);}.ds-btn:active{transform:translateY(1px);}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}.ds-status{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;padding:8px 8px 8px 16px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r) var(--r) 0 0;}.ds-items{display:flex;gap:6px 20px;margin:0;padding:0;list-style:none;font:13px/1.5 var(--sans);color:var(--muted);}.ds-items li{display:flex;align-items:center;gap:6px;}.ds-items li:first-child{color:var(--text);font-weight:500;}.ds-btn-primary{background:var(--accent);color:var(--on-accent);font-weight:600;}.ds-btn-primary:hover{background:var(--accent-hover);}.ds-small{min-height:34px;padding:0 12px;font-size:13px;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Editor",
+    "overview": "Cinder is a dark editor that is the whole page. The sender lands with the cursor in a gutter-lined writing surface, picks how long the paste lives in one bordered row beneath it, and presses one blue button. The reader gets the document full width under a slim status bar that says, in plain words, how long it lives and whether it burns. Nothing else competes: no hero, no marketing band, no illustration.\n\nThe world is built from three graphite tones, 1px hairlines, 8px corners, the platform's own UI sans and a system mono kept for code. One cool blue is the only signal colour. Security is real but undramatised: it shows up as sentences (\"Encrypted in your browser before it is sent\"), as status words in the bar, and as small line icons, never as padlock badges, glowing shields or terminal costume. The look was pinned by the user to the feel of a modern dark paste editor; Cinder takes that calm, not anyone's name, logo or badge.\n\nConfirmed rejections: hacker/terminal styling, generic startup gloss, too many options on screen, and fire or ember theming despite the name.",
+    "keyCharacteristics": [
+      "Near-black graphite ground with one panel tone and one raised tone; depth by tone and hairline, not shadow.",
+      "A single blue accent for the primary action, focus, selection and links.",
+      "System UI sans for interface and reading; system mono only for code, the line gutter and links-as-data.",
+      "Content full width inside a 1120px page; controls collapse to one column under 720px.",
+      "Authored 1.5px line icons on a 24px grid."
+    ],
+    "rules": [
+      {
+        "name": "The One Signal Rule",
+        "body": "Blue means \"act here, or this is selected.\" It never decorates a heading, a border at rest, or a background area larger than a control. Status hues label state only and are never used as accents.",
+        "section": "colors"
+      },
+      {
+        "name": "The Graphite Three Rule",
+        "body": "Surfaces use exactly Ground, Panel and Raised (plus Code Ground for code). A new container takes Panel with a Hairline border; a new tone needs a design change, not a one-off hex.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mono Is For Code Rule",
+        "body": "Mono appears only where the content is code or machine data: the editor and gutter, code blocks, plain-text pastes, paste ids in admin and the share link. Labels, status and headings stay in the sans.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Count Rule",
+        "body": "Anything that counts (gutter numbers, size meter, admin table, Markdown tables) uses tabular numerals.",
+        "section": "typography"
+      },
+      {
+        "name": "The Hairline Rule",
+        "body": "Separation is a 1px Hairline border or a tone step, never a shadow. If a surface needs to feel lifted, move it one tone up.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** keep one primary (blue) button per view and Signal Blue (#8db8ff) for the primary action, focus, selected tabs, the on switch, checked tasks and links.",
+      "**Do** build every container as Panel (#141518) with a 1px Hairline (#25272c) border and 8px radius.",
+      "**Do** state security in plain sentences and status words, with at most a small 1.5px line icon beside them.",
+      "**Do** keep mono for code, the gutter, paste ids and the share link only.",
+      "**Do** keep the editor filling the viewport and the reader's content full width.",
+      "**Do** use the 320ms rise (cubic-bezier(0.16, 1, 0.3, 1)) only for the result card, and keep interface transitions at 150 to 180ms; everything collapses to 1ms under reduced motion.",
+      "**Do** draw new icons on the 24px grid with one 1.5px round stroke."
+    ],
+    "donts": [
+      "**Don't** add drop shadows; use a tone step or a hairline.",
+      "**Don't** add padlock badges, glowing shields, starfields, matrix rain, green-on-black terminal styling or \"military-grade\" copy.",
+      "**Don't** use fire, ember or warm-gradient theming for the Cinder name.",
+      "**Don't** add a marketing hero, feature grid or extra options to the composer; one options row is the whole settings surface.",
+      "**Don't** introduce a second accent or tint large areas blue.",
+      "**Don't** add a display typeface or headings above 24px in the interface."
+    ]
+  }
+}
