@@ -31,7 +31,7 @@ function vercelLocal(): Plugin {
         if (/^\/(p\/[^/.]+|admin|about)\/?(\?.*)?$/.test(url)) req.url = '/index.html';
         return next();
       }
-      const { route } = (await import('./lib/handlers.ts')) as typeof import('./lib/handlers');
+      const { route } = await import('./lib/handlers.js');
       const response = await route(await toRequest(req));
       res.statusCode = response.status;
       response.headers.forEach((v, k) => res.setHeader(k, v));
@@ -52,5 +52,7 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     modulePreload: { polyfill: false },
+    // Big grammars (C++, Emacs Lisp) load only when a paste uses them.
+    chunkSizeWarningLimit: 1000,
   },
 });
