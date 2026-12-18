@@ -1,7 +1,7 @@
 import type { PasteMeta, PastePlaintext } from '../shared/format';
 import { api, ApiError, downloadPaste } from './api';
 import { copyButton } from './composer';
-import { DecryptError, fromB64url, keyFromFragment, passwordKeyBytes, unlock } from './crypto';
+import { DecryptError, combinePasswordKey, fromB64url, keyFromFragment, passwordKeyBytes, unlock } from './crypto';
 import { formatDate, formatRelative, h, svg } from './dom';
 import { icons } from './icons';
 import { highlightBlocks, langName, paintTokens, renderMarkdownFragment, tokenize } from './render';
@@ -19,13 +19,26 @@ export async function renderViewer(main: HTMLElement, id: string, keyText: strin
     return notice(main, 'Nothing to show', e instanceof ApiError && e.status === 404 ? GONE : (e as Error).message);
   }
 
-  if (meta.hasPassword) return passwordGate(main, id, meta);
+  // The key is held in memory; the address bar loses it once the paste is on screen (or at the burn gate).
+  if (meta.hasPassword) {
+    if (meta.burn) stripKey(id);
+    return passwordGate(main, id, meta, keyText);
+  }
 
-  const key = keyText ? keyFromFragment(keyText) : null;
-  if (!key) return notice(main, 'This link is incomplete', 'The decryption key after the # is missing or damaged. Ask the sender for the full link.');
+  if (!keyText || !keyFromFragment(keyText)) return notice(main, 'This link is incomplete', 'The decryption key after the # is missing or damaged. Ask the sender for the full link.');
 
-  if (meta.burn) return burnGate(main, () => openWith(main, id, meta, key));
-  return openWith(main, id, meta, key);
+  // Derive fresh key bytes per attempt: openWith wipes them after import.
+  const fresh = () => keyFromFragment(keyText)!;
+  if (meta.burn) {
+    stripKey(id);
+    return burnGate(main, () => openWith(main, id, meta, fresh()));
+  }
+  return openWith(main, id, meta, fresh());
+}
+
+/** Remove the key from the address bar (keeps only the paste id). */
+function stripKey(id: string) {
+  if (location.hash !== `#${id}`) history.replaceState(null, '', `${location.pathname}#${id}`);
 }
 
 function notice(main: HTMLElement, title: string, text: string) {
@@ -61,8 +74,8 @@ function burnGate(main: HTMLElement, onOpen: () => void) {
   btn.focus();
 }
 
-function passwordGate(main: HTMLElement, id: string, meta: PasteMeta) {
-  const input = h('input', { id: 'unlock-password', class: 'input', type: 'password', autocomplete: 'off', required: true, maxlength: 1024 });
+function passwordGate(main: HTMLElement, id: string, meta: PasteMeta, keyText: string | null) {
+  const input = h('input', { id: 'unlock-password', class: 'input', type: 'password', autocomplete: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-bwignore': 'true', required: true, maxlength: 1024 });
   const btn = h('button', { type: 'submit', class: 'btn btn-primary' }, meta.burn ? 'Unlock and delete' : 'Unlock');
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const form = h(
@@ -81,7 +94,10 @@ function passwordGate(main: HTMLElement, id: string, meta: PasteMeta) {
     btn.textContent = 'Unlocking…';
     error.hidden = true;
     try {
-      const keyBytes = await passwordKeyBytes(input.value, fromB64url(meta.salt!), meta.iterations!);
+      let keyBytes = await passwordKeyBytes(input.value, fromB64url(meta.salt!), meta.iterations!);
+      // New password pastes also need the random key from the link; older ones are password-only.
+      const urlKey = keyText ? keyFromFragment(keyText) : null;
+      if (urlKey) keyBytes = await combinePasswordKey(urlKey, keyBytes);
       await openWith(main, id, meta, keyBytes, true);
     } catch (err) {
       error.textContent = err instanceof ApiError || err instanceof DecryptError ? err.message : 'Could not unlock this paste.';
@@ -102,9 +118,10 @@ async function openWith(main: HTMLElement, id: string, meta: PasteMeta, keyBytes
     const data = await downloadPaste(id, u.token, (done, total) => {
       if (total > 1) main.replaceChildren(h('div', { class: 'state' }, h('p', { class: 'muted', role: 'status' }, `Opening ${done} of ${total}…`)));
     });
-    const paste = await u.decrypt(data.ciphertext, data.iv);
+    const paste = await u.decrypt(data.ciphertext, data.iv, { burn: meta.burn });
     // A burned paste's link is useless now; keep it out of history and screenshots.
     if (data.burned && location.hash) history.replaceState(null, '', location.pathname);
+    else if (location.hash) stripKey(id);
     await showPaste(main, paste, meta, data.burned);
   } catch (e) {
     if (rethrow) throw e;

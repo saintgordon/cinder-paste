@@ -1,6 +1,6 @@
-import { DEFAULT_EXPIRY, EXPIRY_OPTIONS, LIMIT_ELSEWHERE, type ContentKind, type ExpiryId } from '../shared/format';
+import { DEFAULT_EXPIRY, EXPIRY_OPTIONS, MAX_PADDED_BYTES, type ContentKind, type ExpiryId } from '../shared/format';
 import { api, ApiError, uploadPaste } from './api';
-import { PasteTooLargeError, paddedSize, seal } from './crypto';
+import { MIN_PASSWORD_LENGTH, PasteTooLargeError, WeakPasswordError, paddedSize, passwordLongEnough, seal } from './crypto';
 import { clear, formatDate, h, svg } from './dom';
 import { createEditor } from './editor';
 import { icons } from './icons';
@@ -113,8 +113,11 @@ export function renderComposer(main: HTMLElement) {
     id: 'password',
     class: 'input',
     type: 'password',
-    autocomplete: 'new-password',
-    placeholder: 'Optional',
+    autocomplete: 'off',
+    'data-lpignore': 'true',
+    'data-1p-ignore': 'true',
+    'data-bwignore': 'true',
+    placeholder: `Optional, ${MIN_PASSWORD_LENGTH}+ characters`,
     maxlength: 1024,
     'aria-describedby': 'password-note',
   });
@@ -138,7 +141,7 @@ export function renderComposer(main: HTMLElement) {
       h('label', { for: 'password' }, 'Password'),
       h('div', { class: 'input-wrap' }, password, reveal),
     ),
-    h('p', { id: 'password-note', class: 'sr-only' }, 'Without a password, the key is part of the link. With one, share the password separately.'),
+    h('p', { id: 'password-note', class: 'sr-only' }, `The key is always part of the link. A password (at least ${MIN_PASSWORD_LENGTH} characters) adds a second secret: share it separately.`),
   );
 
   /* ---------- Footer row ---------- */
@@ -190,8 +193,8 @@ export function renderComposer(main: HTMLElement) {
     }
   }
 
-  // Size limit: 5 MB in Australia, 1 MB elsewhere (the server decides from Vercel's country header).
-  let maxBytes = LIMIT_ELSEWHERE;
+  // Size limit: 5 MB for everyone (the server confirms it).
+  let maxBytes = MAX_PADDED_BYTES;
   void api
     .limits()
     .then((l) => {
@@ -230,6 +233,11 @@ export function renderComposer(main: HTMLElement) {
       editor.focus();
       return;
     }
+    if (password.value && !passwordLongEnough(password.value)) {
+      showError(`Use a password of at least ${MIN_PASSWORD_LENGTH} characters, or leave it empty.`);
+      password.focus();
+      return;
+    }
     busy = true;
     createBtn.disabled = true;
     createBtn.textContent = password.value ? 'Encrypting…' : 'Creating…';
@@ -237,7 +245,7 @@ export function renderComposer(main: HTMLElement) {
     try {
       const expiry = expirySelect.value as ExpiryId;
       const burnOn = burn.getAttribute('aria-checked') === 'true';
-      const sealed = await seal({ kind, body, ...(kind === 'code' ? { lang: langSelect.value } : {}) }, password.value || undefined, undefined, maxBytes);
+      const sealed = await seal({ kind, body, ...(kind === 'code' ? { lang: langSelect.value } : {}) }, password.value || undefined, undefined, maxBytes, { burn: burnOn, expiry });
       const res = await uploadPaste(
         {
           ciphertext: sealed.ciphertext,
@@ -256,7 +264,7 @@ export function renderComposer(main: HTMLElement) {
       const url = `${location.origin}/p#${res.id}${sealed.fragmentKey ? '.' + sealed.fragmentKey : ''}`;
       showResult(url, res.expiresAt, burnOn, !!sealed.salt);
     } catch (e) {
-      showError(e instanceof PasteTooLargeError || e instanceof ApiError ? e.message : 'Encryption failed in this browser. Try a current version of Chrome, Firefox, Safari or Edge.');
+      showError(e instanceof PasteTooLargeError || e instanceof WeakPasswordError || e instanceof ApiError ? e.message : 'Encryption failed in this browser. Try a current version of Chrome, Firefox, Safari or Edge.');
     } finally {
       busy = false;
       createBtn.disabled = false;
@@ -273,7 +281,7 @@ export function renderComposer(main: HTMLElement) {
       h('li', {}, svg(icons.clock), `Expires ${formatDate(expiresAt)}`),
       burnOn ? h('li', {}, svg(icons.once), 'Deleted after it is opened once. Opening it yourself uses up that view.') : null,
       hasPassword
-        ? h('li', {}, svg(icons.key), 'Password protected. Send the password separately from the link.')
+        ? h('li', {}, svg(icons.key), 'Password protected. The link alone is not enough: send the password separately.')
         : h('li', {}, svg(icons.link), 'The key is in the link after the #. Anyone with the full link can read it.'),
     );
     const panel = h(

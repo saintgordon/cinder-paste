@@ -66,6 +66,24 @@ export async function uploadPaste(
   return created;
 }
 
+const RETRY_DELAYS_MS = [400, 1200, 3000];
+
+function transient(e: unknown): boolean {
+  return e instanceof ApiError && (e.status === 0 || e.status === 429 || e.status >= 500);
+}
+
+/** Retry read-only chunk fetches on network drops and 5xx/429, with backoff. */
+export async function withRetry<T>(fn: () => Promise<T>, delays: number[] = RETRY_DELAYS_MS): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!transient(e) || attempt >= delays.length) throw e;
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+  }
+}
+
 /** Open a paste and fetch any remaining chunks. Returns the full ciphertext. */
 export async function downloadPaste(
   id: string,
@@ -76,7 +94,8 @@ export async function downloadPaste(
   const parts = [first.data];
   onProgress?.(1, first.chunks);
   for (let i = 1; i < first.chunks; i++) {
-    const r = await call<ReadChunkResponse>('POST', '/api/paste/read', { id, token, index: i });
+    // The open call above is never retried (it may already have burned the paste); chunk reads are idempotent.
+    const r = await withRetry(() => call<ReadChunkResponse>('POST', '/api/paste/read', { id, token, index: i }));
     parts.push(r.data);
     onProgress?.(i + 1, first.chunks);
   }
