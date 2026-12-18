@@ -615,6 +615,9 @@ main {
   padding: 0 22px;
   font-size: 15px;
 }
+.meter:empty {
+  display: none;
+}
 .meter {
   color: var(--muted);
   font-size: 13px;
@@ -1047,9 +1050,11 @@ main {
   font-size: 14px;
   font-weight: 500;
 }
+.admin-flash:empty {
+  display: none;
+}
 .admin-flash {
   margin: 0;
-  min-height: 1.5em;
   color: var(--muted);
   font-size: 14px;
 }
@@ -1110,9 +1115,22 @@ main {
   .brand-tag {
     display: none;
   }
-  .toolbar-end,
+  main {
+    padding-top: 16px;
+  }
+  .toolbar {
+    gap: 10px;
+  }
+  .toolbar-end {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+  }
   .inline-field {
-    width: 100%;
+    flex: 1 1 100%;
+  }
+  .segment {
+    padding: 0 10px;
+    font-size: 13px;
   }
   .inline-field .select-wrap,
   .inline-field .select {
@@ -1121,7 +1139,10 @@ main {
   }
   .editor,
   .preview {
-    height: clamp(260px, 52dvh, 640px);
+    height: clamp(200px, 34dvh, 560px);
+  }
+  .options {
+    padding: 12px 14px;
   }
   .options {
     flex-direction: column;
