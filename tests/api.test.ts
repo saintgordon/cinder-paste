@@ -117,10 +117,10 @@ describe('meta and open', () => {
     expect(results.filter((r) => r.status === 404)).toHaveLength(7);
   });
 
-  it('keeps non-burn pastes readable repeatedly', async () => {
+  it('keeps non-burn pastes readable repeatedly (re-reads are not counted as guesses)', async () => {
     const { s, id } = await createSealed();
     const u = await unlock(keyFromFragment(s.fragmentKey!)!);
-    for (let i = 0; i < 3; i++) expect((await req('POST', `/api/paste/${id}/open`, { token: u.token })).status).toBe(200);
+    for (let i = 0; i < 15; i++) expect((await req('POST', `/api/paste/${id}/open`, { token: u.token })).status).toBe(200);
   });
 
   it('exposes salt and iterations only for password pastes', async () => {

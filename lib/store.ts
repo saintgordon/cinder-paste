@@ -27,6 +27,8 @@ export interface Store {
   listPastes(): Promise<AdminPasteRow[]>;
   /** Fixed-window counter. Returns the count after incrementing. */
   hit(key: string, windowSeconds: number): Promise<number>;
+  /** Current count without incrementing (0 when absent or expired). */
+  peek(key: string): Promise<number>;
   setSession(hash: string, ttlSeconds: number): Promise<void>;
   hasSession(hash: string): Promise<boolean>;
   deleteSession(hash: string): Promise<void>;
@@ -102,6 +104,11 @@ export class MemoryStore implements Store {
     }
     c.n += 1;
     return c.n;
+  }
+
+  async peek(key: string) {
+    const c = this.counters.get(key);
+    return c && c.until > this.now() ? c.n : 0;
   }
 
   async setSession(hash: string, ttlSeconds: number) {
@@ -215,6 +222,10 @@ export class RedisStore implements Store {
 
   async hit(key: string, windowSeconds: number) {
     return Number(await this.redis.eval(HIT_SCRIPT, [RL(key)], [windowSeconds]));
+  }
+
+  async peek(key: string) {
+    return Number((await this.redis.get<string>(RL(key))) ?? 0);
   }
 
   async setSession(hash: string, ttlSeconds: number) {

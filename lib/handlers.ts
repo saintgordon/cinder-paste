@@ -114,8 +114,11 @@ export async function openPaste(req: Request, id: string): Promise<Response> {
   if (!ID_PATTERN.test(id)) return err(404, 'This paste does not exist, has expired, or was already read.');
   const store = getStore();
   const who = clientKey(req);
-  const rl = (await limited(store, `open:${who}`, 60, 600)) ?? (await limited(store, `open:${who}:${id}`, 10, 900));
+  // Overall opens per client, plus failed guesses per client per paste (successful re-reads don't count).
+  const rl = await limited(store, `open:${who}`, 60, 600);
   if (rl) return rl;
+  const failKey = `fail:${who}:${id}`;
+  if ((await store.peek(failKey)) >= 10) return err(429, 'Too many wrong attempts. Try again in 15 minutes.', { 'retry-after': '900' });
 
   const body = await readJson(req);
   if (!body.ok) return body.res;
@@ -124,7 +127,10 @@ export async function openPaste(req: Request, id: string): Promise<Response> {
 
   const r = await store.openPaste(id, sha512Hex(Buffer.from(token, 'base64url')));
   if (r.status === 'not_found') return err(404, 'This paste does not exist, has expired, or was already read.');
-  if (r.status === 'denied') return err(403, 'Wrong password or key.');
+  if (r.status === 'denied') {
+    await store.hit(failKey, 900);
+    return err(403, 'Wrong password or key.');
+  }
   return json(200, { ciphertext: r.ciphertext, iv: r.iv, burned: r.burned } satisfies OpenPasteResponse);
 }
 

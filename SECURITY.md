@@ -30,7 +30,7 @@ Rate limiting keys requests by an HMAC of the client IP under a server secret (`
 ## Protections
 
 - **Burn after reading** happens in one atomic Redis Lua script that checks the token hash and deletes the paste in the same step, so concurrent readers can't both get it. A wrong password, a link-preview bot or a crawler cannot burn a paste, because the server refuses to release or delete it without the right token. The reader also has to press a button before anything is fetched.
-- **Offline guessing** of password pastes is blocked: without the access token the server won't hand out the ciphertext. Online guessing is rate limited (10 attempts per paste per client per 15 minutes, 60 opens per client per 10 minutes), and each guess costs 600,000 PBKDF2 iterations in the attacker's own browser.
+- **Offline guessing** of password pastes is blocked: without the access token the server won't hand out the ciphertext. Online guessing is rate limited (10 failed attempts per paste per client per 15 minutes, 60 opens per client per 10 minutes), and each guess costs 600,000 PBKDF2 iterations in the attacker's own browser.
 - **Expiry** is enforced by Redis TTLs. The only accepted choices are 3h, 6h, 12h, 1d, 3d, 7d, 1 month (30 days), 3 months (90 days) and 6 months (180 days). Anything else is rejected.
 - **Input validation** uses a strict allowlist schema: unknown fields, malformed base64url, wrong lengths, oversize bodies (over ~700 KB of ciphertext) and out-of-range PBKDF2 parameters are all rejected.
 - **Cross-site requests:** every state-changing endpoint requires a same-origin `Origin` header, and the admin cookie is SameSite=Strict.
